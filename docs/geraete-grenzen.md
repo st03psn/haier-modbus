@@ -98,6 +98,12 @@ und den Abbruch-Schutz in `pv.py`:
   Bei oben 46 °C blieb das Gerät 3 h 39 min aus. Eine Ausnahme bei angezeigten 46 °C. Der späteste
   beobachtete Start lag bei 14:52; Fensterende und Abstand bei anderem Sollwert sind unbekannt.
 - **Reg 7 ist der Mittelwert** aus oben und unten (Abweichung höchstens 0,5 K).
+- **Abschalten nach der Wassertemperatur (Mittelwert):** Alle 7 von selbst beendeten Läufe vom
+  18. bis 28.12.2026 (Soll 50 und 65 °C) endeten 0,5–1 min, nachdem Reg 7 den Sollwert erreicht
+  hatte. Tank oben hatte ihn schon 4,5–6 min früher.
+- **5 K auch in AUTO:** Bei allen 13 AUTO-Starts lag Tank oben mindestens 5 K unter dem Sollwert,
+  auch beim einzigen mit Soll 50 °C (oben 44 °C). Ob AUTO mit Soll 50 °C bei wärmerem oberen
+  Fühler startet, ist nicht belegt; das Tagesziel startet deshalb mit dem Erhöht-Sollwert.
 - **AUTO mit Sollwert 65 °C** startet den Verdichter nach rund 3–3,5 min, auch bei warmem oberen
   Fühler.
 - **Zurückschalten 65/AUTO → 50/ECO** stoppt den Verdichter binnen etwa 1 min, auch weit unter 50 °C.

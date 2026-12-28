@@ -160,7 +160,14 @@ Volle Tabelle: [`docs/fault-codes.md`](docs/fault-codes.md).
 > ein eigener Zweig der Bilanz, kein Verbraucher – und die WP würde starten, während der
 > Akku lädt. Dafür gibt es im PV-Schritt optional:
 > - **Akku-Leistungssensor** (+ Vorzeichen): Regelung auf `Überschuss − Akku-Ladung`. Nicht
->   setzen, wenn der Sensor schon die Netzeinspeisung ist. Unlesbar → Überschuss gilt als 0.
+>   setzen, wenn der Sensor schon die Netzeinspeisung ist. Unlesbar → Überschuss gilt oberhalb
+>   der Normal-Zieltemperatur als 0.
+>   - **Nur über Normal (ab v2.3.1):** Unter der Normal-Zieltemperatur geht Warmwasser vor
+>     Akku, der Heizstab wartet weiter auf echten Überschuss. Ein neuer Start braucht wie beim
+>     Tagesziel einige Kelvin Abstand.
+>   - **Netzladung zählt nicht (ab v2.3.1):** Lädt der Akku deutlich mehr, als PV-Überschuss da
+>     ist (über 300 W bzw. 10 %, länger als die Entprellzeit), kommt der Strom aus dem Netz,
+>     z. B. für eine Notstrom-Reserve. Das löst keinen Vorrang aus.
 > - **Akku-Ladestand-Sensor + Grenze (%)**: ab dieser Grenze zählt die Akku-Ladung wieder, bis
 >   der Ladestand 5 Punkte darunter fällt.
 > - **Vorrang-Sperre** (binary_sensor/input_boolean/switch): `an` → kein Anheben, kein
@@ -170,7 +177,7 @@ Volle Tabelle: [`docs/fault-codes.md`](docs/fault-codes.md).
 > Eine **ladende Wallbox** hinter dem Netzzähler ist schon im Hausverbrauch enthalten und
 > braucht keine Option. Der Status-Sensor `PV-Regelung Status` zeigt den Vorrang direkt
 > als Zustand („Vorrang: Akku lädt" / „Sperre aktiv" / „Akku-Sensor fehlt") und die
-> Zerlegung als Attribute (`surplus_raw_w`, `battery_charge_w`, `priority`).
+> Zerlegung als Attribute (`surplus_raw_w`, `battery_charge_w`, `battery_grid_charge`, `priority`).
 >
 > **PV-Modus „Aus"/„Executor":** Die Integration regelt dann nicht mehr nach PV
 > (Notheizung, Legionellen-Schutz und die Bedien-Entitäten bleiben aktiv). Beim
@@ -222,6 +229,9 @@ gebaut, dass die Wärmepumpe nicht **taktet** (kurze Nachmittags-Kaltstarts) und
   - Reicht die Sonne nicht, startet sie rechtzeitig zur Frist (`pv_goal_deadline`, Vorgabe
     15:00), notfalls mit Netzstrom. Den spätesten Zeitpunkt berechnet sie aus dem fehlenden
     Temperaturhub und der angenommenen Aufheizrate (`pv_goal_rate`, Vorgabe 2,5 K/h).
+  - Während des Laufs steht der Sollwert auf **Erhöht** (z. B. 65 °C), weil das Gerät sonst bei
+    noch warmem oberen Fühler nicht startet. Ohne Überschuss endet der Lauf trotzdem bei der
+    Normal-Zieltemperatur; das Dashboard zeigt „Tagesziel: heizt bis 50 °C“.
   - Danach gilt wieder die normale Regelung mit Akku-Vorrang. Das Tagesziel ersetzt den
     Morgen-Start; dessen Uhrzeit bleibt der Tagesbeginn. Wer den Sollwert von Hand ändert,
     setzt die Starts bis zum nächsten Tag aus.
@@ -469,7 +479,13 @@ exposes **code + description** attributes. Full table:
 > a consumer — and the heat pump would start while the battery charges. The PV step offers,
 > optionally:
 > - **Battery power sensor** (+ sign): control on `surplus − battery charging`. Don't set it
->   if your sensor already is the grid feed-in. Unreadable → surplus counts as 0.
+>   if your sensor already is the grid feed-in. Unreadable → surplus counts as 0 above the normal target.
+>   - **Only above normal (since v2.3.1):** below the normal target, hot water comes before the
+>     battery; the heating element still waits for real surplus. As with the daily goal, a new
+>     start needs a gap of a few kelvin.
+>   - **Grid charging doesn't count (since v2.3.1):** if the battery charges clearly more than
+>     the PV surplus (by over 300 W or 10 %, longer than the debounce time), the power comes from
+>     the grid, e.g. for a backup reserve. That triggers no priority.
 > - **Battery SoC sensor + limit (%)**: from that limit on, battery charging counts again, until
 >   the SoC drops 5 points below it.
 > - **Priority lock** (binary_sensor/input_boolean/switch): `on` → no raise, no heater, only
@@ -479,7 +495,7 @@ exposes **code + description** attributes. Full table:
 > A **charging wallbox** behind the grid meter is already part of house consumption and
 > needs no option. The `PV control status` sensor shows the priority directly as its state
 > (“Priority: battery charging” / “lock active” / “battery sensor missing”) and the
-> breakdown as attributes (`surplus_raw_w`, `battery_charge_w`, `priority`).
+> breakdown as attributes (`surplus_raw_w`, `battery_charge_w`, `battery_grid_charge`, `priority`).
 >
 > **PV mode “Off”/“Executor”:** the integration no longer controls by PV (emergency
 > heating, legionella protection and the control entities stay active). On switching, an
@@ -529,6 +545,9 @@ precedence over the electric heater**:
   - Without enough sun it starts in time for the deadline (`pv_goal_deadline`, default 15:00),
     if necessary with grid power. The latest start is derived from the missing temperature rise
     and the assumed heat-up rate (`pv_goal_rate`, default 2.5 K/h).
+  - During the run the setpoint is at **elevated** (e.g. 65 °C), because otherwise the unit does
+    not start while the upper sensor is still warm. Without surplus the run still ends at the
+    normal target; the dashboard shows “Daily goal: heating to 50 °C”.
   - Afterwards the regular control with battery priority applies. The goal replaces the morning
     start, whose time remains the beginning of the day. Changing the setpoint by hand suspends
     these starts until the next day.

@@ -74,6 +74,10 @@ solange der Speicher oben noch warm ist (28.12.: zwei Abbrüche bei 43 und 44 °
 - **Akku-Vorrang** (optionaler Akku-Leistungssensor): ``Überschuss − Akku-Ladung``, außer
   der Ladestand liegt auf/über ``pv_battery_soc_limit``. Akku-Sensor nicht lesbar ->
   Überschuss = 0 (fail-safe: lieber kein Anheben als den Akku leerziehen).
+- **Nur über der Normal-Zieltemperatur (v2.3.1):** Darunter geht Warmwasser vor Akku, die
+  WP-Stufen rechnen mit dem rohen Überschuss. Der Heizstab (COP ≈ 1) wartet weiter.
+- **Nur bei PV-Ladung (v2.3.1):** Lädt der Akku aus dem Netz (z. B. Notstrom-Reserve), gibt
+  es keinen Vorrang – die Ladung hat mit dem PV-Überschuss nichts zu tun.
 Der Morgen-Start hängt nicht am Überschuss und bleibt in allen Fällen unberührt – bei
 Vorrang fährt die WP also nur die Grundladung auf Basis in ECO. Eine laufende
 Mindestlaufzeit wird respektiert (Verdichterschutz, max. ``pv_min_run``).
@@ -208,6 +212,14 @@ _GOAL_DELTA_DEADLINE = 2
 # ``pv_battery_soc_limit`` wieder – sonst springt er an der Grenze im Minutentakt.
 _SOC_HYSTERESIS = 5
 
+# Netzladung (v2.3.1): Bei PV-Ladung kann der Akku nicht mehr aufnehmen als den Überschuss
+# (PV − Haus). Liegt die Ladung länger als die Entprellzeit um so viel W darüber, kommt sie
+# aus dem Netz. Gemessen 28.12.: PV-Ladung höchstens 234 W darüber und nur für einzelne
+# Messwerte (Sensoren melden versetzt), Netzladung dauerhaft ~3700 W. Der Anteil fängt
+# Wandlungsverluste und Messfehler großer Akkus ab.
+_GRID_CHARGE_MARGIN_W = 300
+_GRID_CHARGE_MARGIN_SHARE = 0.1
+
 
 # Leistungssensoren dürfen in W, kW oder MW vorliegen (device_class power). Ohne
 # Umrechnung würde ein Akku-Sensor mit 2,7 kW als 2,7 W abgezogen (praktisch wirkungslos).
@@ -303,6 +315,9 @@ class PvController:
         self._goal_info: dict = {}             # Status-Attribute
         # Akku-Vorrang gerade aufgehoben? (Hysterese, v2.3.0)
         self._soc_released = False
+        # v2.3.1: Beginn der vermuteten Netzladung; Wasser unter Normal -> kein Akku-Vorrang.
+        self._grid_since = None
+        self._water_first: bool | None = None
         # Live-Status (vom Diagnose-Sensor gelesen): aktueller Regel-Zustand.
         #   state: off | base | normal | boost | manual | held
         #          | goal_open | goal_heat (Tagesziel offen bzw. Lauf dafür, v2.3.0)
@@ -312,8 +327,8 @@ class PvController:
             "running": None, "heater": False,
             "wp_target": None, "manual_hold": False, "boost_owned": False,
             "starts_today": 0,
-            "surplus_raw": None, "battery_charge": None, "priority": None,
-            "goal_reached": None, "goal_latest_start": None, "goal_reason": None,
+            "surplus_raw": None, "battery_charge": None, "priority": None, "grid_charge": None,
+            "goal_reached": None, "goal_latest_start": None, "goal_reason": None, "goal_temp": None,
         }
         # Zerlegung des effektiven Überschusses (v1.20.0) für den Status-Sensor.
         self._surplus_info: dict = {}
@@ -339,9 +354,11 @@ class PvController:
             "surplus_raw": self._surplus_info.get("surplus_raw"),
             "battery_charge": self._surplus_info.get("battery_charge"),
             "priority": self._surplus_info.get("priority"),
+            "grid_charge": self._surplus_info.get("grid_charge"),
             "goal_reached": self._goal_info.get("reached"),
             "goal_latest_start": self._goal_info.get("latest_start"),
             "goal_reason": self._goal_info.get("reason"),
+            "goal_temp": self._goal_info.get("temp"),
         }
 
     async def _ensure_loaded(self, coordinator) -> None:
@@ -564,8 +581,28 @@ class PvController:
         unit = getattr(state, "attributes", {}).get("unit_of_measurement") if state else None
         return value * _POWER_FACTOR.get(unit, 1.0)
 
-    def _effective_surplus(self, o: dict, raw: float) -> float:
+    def _below_normal(self, water, t_base: float, running: bool) -> bool:
+        """Warmwasser vor Akku? Ab ``_GOAL_DELTA_PV`` unter Normal, bis Normal erreicht ist.
+
+        Ohne Abstand würde jedes Grad unter Normal einen eigenen Verdichterstart auslösen.
+        Nach einem Neustart fehlt die Vorgeschichte: Eine laufende WP heizt dann zu Ende.
+        """
+        if water is None:
+            return False
+        if water >= t_base:
+            self._water_first = False
+        elif water <= t_base - _GOAL_DELTA_PV:
+            self._water_first = True
+        elif self._water_first is None:
+            self._water_first = running
+        return self._water_first
+
+    def _effective_surplus(self, o: dict, raw: float, now, below_normal: bool) -> tuple[float, float]:
         """Rohen Sensorwert in den *effektiven* Überschuss übersetzen (v1.20.0).
+
+        Rückgabe ``(WP-Stufen, Heizstab)``. Beide sind gleich, außer Warmwasser hat Vorrang
+        oder der Akku lädt aus dem Netz (v2.3.1): Dann rechnen die WP-Stufen mit dem rohen
+        Wert, der Heizstab weiter abzüglich der Akku-Ladung.
 
         Hintergrund: Die Regelung erwartet einen einspeisungsbasierten Überschuss.
         Ein Template ``PV − Hausverbrauch`` enthält bei Hybrid-Wechselrichtern aber die
@@ -582,26 +619,30 @@ class PvController:
            Der Vorrang sprang bei 94–95 % mehrfach um und verzögerte den Start.
            SoC nicht lesbar -> Vorrang gilt weiter (konservativ).
         4. Akku-Sensor nicht lesbar -> 0 (fail-safe, s. Modul-Docstring).
-        5. sonst ``max(0, roh − Akku-Ladung)``.
+        5. Wasser unter Normal oder Netzladung -> roher Wert für die WP-Stufen.
+        6. sonst ``max(0, roh − Akku-Ladung)``.
 
         Die Heizstab-Normalisierung (``verfügbar = Überschuss + P_heizstab``) bleibt
         damit korrekt: Solange der Akku noch Leistung aufnehmen kann, ist die Einspeisung
         0 und ``verfügbar`` liegt unter ``pv_high`` (≥ P_heizstab + 50) -> Heizstab aus.
         Erst ein gesättigter Akku (Einspeisung > 0) lässt ihn zu.
         """
-        info: dict = {"surplus_raw": round(raw), "battery_charge": None, "priority": None}
+        info: dict = {"surplus_raw": round(raw), "battery_charge": None, "priority": None,
+                      "grid_charge": False, "heater_block": False}
         self._surplus_info = info
+        grid_since, self._grid_since = self._grid_since, None
 
         lock = o.get(CONF_PV_PRIORITY_LOCK)
         if lock:
             state = self.hass.states.get(lock)
             if state is not None and state.state == "on":
                 info["priority"] = "lock"
-                return 0.0
+                info["heater_block"] = True
+                return 0.0, 0.0
 
         battery = o.get(CONF_PV_BATTERY_SENSOR)
         if not battery:
-            return raw
+            return raw, raw
 
         soc_eid = o.get(CONF_PV_BATTERY_SOC_SENSOR)
         if soc_eid:
@@ -612,20 +653,31 @@ class PvController:
                     limit - _SOC_HYSTERESIS if self._soc_released else limit
                 )
                 if self._soc_released:
-                    return raw
+                    return raw, raw
 
         value = self._power_w(battery)
         if value is None:
+            info["heater_block"] = True
+            if below_normal:
+                return raw, 0.0
             info["priority"] = "battery_unknown"
-            return 0.0
+            return 0.0, 0.0
         if o.get(CONF_PV_BATTERY_SIGN, DEFAULT_PV_BATTERY_SIGN) == BATTERY_SIGN_CHARGE_NEGATIVE:
             value = -value
         charge = max(0.0, value)
         info["battery_charge"] = round(charge)
+        strict = max(0.0, raw - charge)
+        if charge - raw >= max(_GRID_CHARGE_MARGIN_W, _GRID_CHARGE_MARGIN_SHARE * charge):
+            self._grid_since = grid_since or now
+            debounce_s = o.get(CONF_PV_DEBOUNCE, DEFAULT_PV_DEBOUNCE) * 60
+            info["grid_charge"] = (now - self._grid_since).total_seconds() >= debounce_s
+        if below_normal or info["grid_charge"]:
+            return raw, strict
         # Ab 50 W, damit Messrauschen eines ruhenden Akkus den Status nicht flattern lässt.
-        if charge >= 50:
+        # Ohne PV-Überschuss gibt es nichts, was der Akku der WP wegnehmen könnte.
+        if charge >= 50 and raw >= 50:
             info["priority"] = "battery"
-        return max(0.0, raw - charge)
+        return strict, strict
 
     def _start_allowed(self, o: dict, running: bool, now) -> bool:
         """Anti-Takt für JEDE Sollwert-Anhebung bei stehender WP (Morgen-Start UND
@@ -743,8 +795,9 @@ class PvController:
                           t_base: float, current: int, now) -> bool:
         """Lauf für das Tagesziel starten (Sollwert ``temp``, AUTO); False = Schreibfehler.
 
-        AUTO mit Erhöht-Sollwert, weil dieser Start auch bei warmem oberen Fühler gelingt
-        (belegt: 3–3,5 min); beendet wird der Lauf bei der Normal-Zieltemperatur.
+        AUTO mit Erhöht-Sollwert: Das Gerät startet erst, wenn Tank oben 5 K unter dem Sollwert
+        liegt, auch in AUTO (alle Starts 18.–28.12.). Mit Normal-Sollwert bliebe es bei warmem
+        oberen Fühler aus. Beendet wird der Lauf bei der Normal-Zieltemperatur.
         """
         target = int(min(max(int(temp), SET_TEMP_MIN), SET_TEMP_MAX))
         if current != target and not await self._write_setpoint(coordinator, target):
@@ -759,6 +812,8 @@ class PvController:
         self._last_logged = target
         why = "PV-Überschuss" if reason == "pv" else "Frist"
         msg = f"Tagesziel {t_base:.0f} °C: Start ({why})"
+        if target > t_base:
+            msg += f", Soll zum Starten {target} °C"
         _LOGGER.info("PV: %s", msg)
         payload = {"name": "BWWP PV-Überschuss", "message": msg, "domain": DOMAIN}
         if self._setpoint_eid is None:
@@ -970,11 +1025,14 @@ class PvController:
         # v1.20.0: Vorrang-Sperre / Akku-Vorrang -> effektiver Überschuss. Ab hier
         # arbeiten alle Stufen (Kaltstart, Piggyback, Halten, Heizstab) nur noch darauf –
         # Ausnahme: der PV-Start für das offene Tagesziel (roher Wert, v2.3.0).
-        surplus = self._effective_surplus(o, raw_surplus)
+        surplus, heater_surplus = self._effective_surplus(
+            o, raw_surplus, now, self._below_normal(
+                data.get(REG_WATER_TEMP), t_base,
+                bool((data.get(REG_STATUS) or 0) & STATUS_HEATPUMP)))
         # Sperre bzw. unlesbarer Akku: Überschuss ist künstlich 0. Der Heizstab muss dann
         # explizit aus – ``verfügbar = 0 + P_heizstab`` könnte mit gemessener Leistung
         # (bis 1,3 × Nennwert) sonst über ``pv_high`` liegen und ihn halten.
-        priority_block = self._surplus_info.get("priority") in ("lock", "battery_unknown")
+        priority_block = self._surplus_info["heater_block"]
 
         running = self._track_running(data, now, t_base)
 
@@ -995,7 +1053,9 @@ class PvController:
         # Heizstab-Schalthandlung – Grundlage für Schicht 2 (nicht für Schicht 1, das
         # Anheben des Sollwerts erzeugt keine Zusatzlast).
         p_heater = self._heater_power_watts(o, p_heater_nominal)
-        available = surplus + (p_heater if self._heater_on else 0.0)
+        own_heater = p_heater if self._heater_on else 0.0
+        available = heater_surplus + own_heater
+        wp_available = surplus + own_heater
 
         # WP-Zyklus-Ziel aus dem Ist ableiten, falls noch nicht bekannt (frischer
         # Start/Reload). Bewusst der *unveränderte* Register-Sollwert, nicht anhand der
@@ -1093,7 +1153,8 @@ class PvController:
                 "reached": reached,
                 "latest_start": (latest.isoformat() if goal_active and not running
                                  and deficit >= _GOAL_DELTA_DEADLINE else None),
-                "reason": None,
+                "reason": self._goal_run,
+                "temp": round(t_base),
             }
             can_start = (
                 goal_active and not running and not self._manual_hold
@@ -1150,7 +1211,8 @@ class PvController:
         coldstart_want = (
             # F1: ``> 0`` zusätzlich – sonst ist ``pv_coldstart = 0`` (Number-Entity
             # erlaubt 0) bei 0 W immer erfüllt und es wird nachts aus Akku/Netz gestartet.
-            coldstart_eligible and available > 0 and available >= coldstart_w
+            # Kaltstart gehört zu den WP-Stufen -> deren Überschuss, nicht der des Heizstabs.
+            coldstart_eligible and wp_available > 0 and wp_available >= coldstart_w
             and self._start_allowed(o, running, now)
         )
         if coldstart_want:
