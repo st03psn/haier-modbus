@@ -164,6 +164,18 @@ DEFAULT_PV_COLDSTART_DELTA: Final = 7
 DEFAULT_PV_MAX_STARTS: Final = 3
 DEFAULT_PV_MIN_RUN: Final = 30
 
+# --- Tagesziel mit Frist (v2.3.0) -------------------------------------------
+# Einmal am Tag soll der Speicher die Normal-Zieltemperatur (``pv_temp_base``) erreichen:
+# per Selbststart des Geräts, per PV (auch wenn der Akku lädt) oder passend zur Frist.
+# Konzept: docs/superpowers/specs/2026-12-28-warmwasser-tagesziel-design.md
+CONF_PV_GOAL_ENABLED: Final = "pv_goal_enabled"
+CONF_PV_GOAL_DEADLINE: Final = "pv_goal_deadline"   # "HH:MM": bis dahin soll das Ziel erreicht sein
+CONF_PV_GOAL_RATE: Final = "pv_goal_rate"           # K/h, angenommene Aufheizrate unter dem Ziel
+DEFAULT_PV_GOAL_ENABLED: Final = False
+DEFAULT_PV_GOAL_DEADLINE: Final = "15:00"
+# Gemessen (HP200M7, Nov/Dez 2026, unter 50 °C): Median 3,5 K/h, unteres Viertel 2,8 K/h.
+DEFAULT_PV_GOAL_RATE: Final = 2.5
+
 # Executor: Regelprogramme, die ein HEMS (oder der Nutzer) setzt; die Integration
 # übersetzt das Programm idempotent in die Mechanik (Sollwert/Modus/Boost).
 # (C6: kein eigener Options-Key - select.HaierPvProgramSelect ist ein reines
@@ -196,6 +208,12 @@ EMERGENCY_MODE_ELEC: Final = "elec"
 DEFAULT_EMERGENCY_CRITICAL: Final = 38
 DEFAULT_EMERGENCY_RECOVER: Final = 48
 DEFAULT_EMERGENCY_MODE: Final = EMERGENCY_MODE_AUTO
+# Auslöser (v2.3.0): Reg 7 ist der Mittelwert aus oben und unten. Bei 38 °C Mittel hat der
+# Speicher oben real noch 43–44 °C – "top" (Reg 8) wartet daher länger.
+CONF_EMERGENCY_SENSOR: Final = "emergency_sensor"
+EMERGENCY_SENSOR_WATER: Final = "water"
+EMERGENCY_SENSOR_TOP: Final = "top"
+DEFAULT_EMERGENCY_SENSOR: Final = EMERGENCY_SENSOR_WATER
 
 # --- Legionellen-Schutz (periodische thermische Desinfektion) --------------
 # Watchdog: erreicht der Speicher nicht innerhalb des Intervalls am Boden
@@ -280,8 +298,12 @@ LIVE_OPTION_KEYS: Final = frozenset({
     CONF_PV_MORNING_ENABLED,
     CONF_PV_MORNING_TIME,
     CONF_PV_ESCALATION,
+    # v2.3.0: Tagesziel - je Poll in ``pv.py``.
+    CONF_PV_GOAL_ENABLED,
+    CONF_PV_GOAL_DEADLINE,
+    CONF_PV_GOAL_RATE,
     # --- Notheizung (emergency.py) -----------------------------------------
-    # Alle vier Keys werden in ``EmergencyController.async_evaluate`` je Poll gelesen.
+    # Alle fünf Keys werden in ``EmergencyController.async_evaluate`` je Poll gelesen.
     # Ohne sie hier war der Schaden konkret: Ein Reload während eines forcierten Laufs
     # setzt ``_forced`` auf False. Reg 1 steht dann auf AUTO/ELEC – damit greift weder
     # der Arm-Zweig (verlangt MODE_ECO) noch der Rückgabe-Zweig (verlangt _forced), und
@@ -290,6 +312,7 @@ LIVE_OPTION_KEYS: Final = frozenset({
     CONF_EMERGENCY_CRITICAL,
     CONF_EMERGENCY_RECOVER,
     CONF_EMERGENCY_MODE,
+    CONF_EMERGENCY_SENSOR,
     # --- Legionellen-Watchdog (legionella.py) ------------------------------
     # Ebenfalls alle je Poll gelesen. Ein Reload während eines laufenden Desinfektions-
     # laufs verwirft ohne diese Keys ``_saved_setpoint``/``_saved_mode``; ``_restore()``

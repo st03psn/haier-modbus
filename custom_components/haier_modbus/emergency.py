@@ -12,6 +12,12 @@ seit v1.16.0 ausschließlich hier verortet, nicht mehr Teil der PV-Eskalation in
 Reg 1 ist ein *Wert* (0 AUTO · 1 ECO · 2 ELEC · 3 VAC), kein Bitfeld – "ELEC als Bit
 schalten" existiert nicht, es bleibt ein echter Moduswechsel.
 
+**Auslöser (``CONF_EMERGENCY_SENSOR``, seit v2.3.0):** ``water`` (Default, Reg 7) oder
+``top`` (Reg 8, Tank oben). Reg 7 ist der Mittelwert aus oben und unten: Bei 38 °C hatte der
+Speicher oben real noch 43–44 °C (15., 18., 22.12.2026) – genug zum Duschen. ``top`` wartet
+deshalb länger und nutzt denselben Fühler wie das ECO-Programm des Geräts. Fehlt der Wert,
+gilt Reg 7. Das **Ende** richtet sich in beiden Fällen nach Reg 7 (ganzer Speicher warm).
+
 Die Rück-Schwelle ``recover`` wird nie unter den aktuellen Sollwert (Reg 6)
 gelegt: Läge sie darunter (z. B. recover 48 °C bei Sollwert 50/60 °C), gäbe die
 Notheizung schon *vor* dem Sollwert von AUTO/ELEC an ECO zurück – und zwar genau in
@@ -33,16 +39,20 @@ from .const import (
     CONF_EMERGENCY_ENABLED,
     CONF_EMERGENCY_MODE,
     CONF_EMERGENCY_RECOVER,
+    CONF_EMERGENCY_SENSOR,
     DEFAULT_EMERGENCY_CRITICAL,
     DEFAULT_EMERGENCY_MODE,
     DEFAULT_EMERGENCY_RECOVER,
+    DEFAULT_EMERGENCY_SENSOR,
     DOMAIN,
     EMERGENCY_MODE_ELEC,
+    EMERGENCY_SENSOR_TOP,
     MODE_AUTO,
     MODE_ECO,
     MODE_ELEC,
     REG_MODE,
     REG_SET_TEMP,
+    REG_TANK_TOP,
     REG_WATER_TEMP,
 )
 
@@ -136,6 +146,11 @@ class EmergencyController:
         if mode is None or water is None:
             return
 
+        trigger, where = water, "Wasser"
+        if (o.get(CONF_EMERGENCY_SENSOR, DEFAULT_EMERGENCY_SENSOR) == EMERGENCY_SENSOR_TOP
+                and data.get(REG_TANK_TOP) is not None):
+            trigger, where = data[REG_TANK_TOP], "Tank oben"
+
         critical = o.get(CONF_EMERGENCY_CRITICAL, DEFAULT_EMERGENCY_CRITICAL)
         recover = o.get(CONF_EMERGENCY_RECOVER, DEFAULT_EMERGENCY_RECOVER)
         forced_mode = (
@@ -156,13 +171,13 @@ class EmergencyController:
         # zuständig fühlt. Ein Fehlversuch wiederholt sich beim nächsten Poll von selbst,
         # weil die Bedingungen unverändert gelten.
         if not self._forced:
-            if mode == MODE_ECO and water <= critical:
+            if mode == MODE_ECO and trigger <= critical:
                 if await coordinator.write_value(REG_MODE, forced_mode):
                     self._forced = True
                     await self._save_store()
                     _LOGGER.info(
-                        "Notfall-Nachheizung: ECO -> %s (Wasser %.0f °C ≤ %s)",
-                        "ELEC" if forced_mode == MODE_ELEC else "AUTO", water, critical,
+                        "Notfall-Nachheizung: ECO -> %s (%s %.0f °C ≤ %s)",
+                        "ELEC" if forced_mode == MODE_ELEC else "AUTO", where, trigger, critical,
                     )
         else:
             if mode != forced_mode:

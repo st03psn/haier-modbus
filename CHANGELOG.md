@@ -5,6 +5,30 @@ Nennenswerte Änderungen dieser Integration. Format lose nach
 1. Stelle**, **Feature = 2. Stelle**, **Bugfix/Verfeinerung = 3. Stelle**. Vollständige Notizen auch in den
 [GitHub-Releases](https://github.com/st03psn/haier-modbus/releases).
 
+## [2.3.0] - 2026-12-28
+
+**Tägliches Warmwasser-Ziel, kein Abbruch mitten im Aufheizen, Notheizung nach Tank oben.**
+
+Neu, Vorgabe aus:
+- **Tagesziel mit Frist** (Coordinator): Einmal am Tag soll der Speicher die
+  Normal-Zieltemperatur erreichen, bis dahin geht Warmwasser vor Hausakku. Der Selbststart des
+  Geräts im ECO-Programm zählt mit. Sonst startet die Wärmepumpe bei PV-Überschuss, auch wenn
+  der Akku lädt, oder rechtzeitig zur Frist (Vorgabe 15:00), notfalls mit Netzstrom. Ersetzt den
+  fixen Morgen-Start. Schalter, Frist und Aufheizrate stehen im Dialog und auf der Geräteseite;
+  der PV-Status zeigt „Tagesziel: offen“ bzw. „heizt“ und den spätesten Start als Attribut.
+- **Notheizung nach Tank oben:** Der Auslöser ist wählbar. Die Wassertemperatur ist der
+  Mittelwert aus oben und unten; bei 38 °C hat der Speicher oben oft noch 43–44 °C.
+
+Geändert, gilt auch ohne Tagesziel:
+- **Kein Abbruch unter der Normal-Zieltemperatur:** Fiel der Überschuss weg, schaltete die
+  Regelung einen Erhöht-Zyklus auf Normal/ECO zurück und stoppte damit den Verdichter, auch bei
+  43 °C. Jetzt läuft der Zyklus bis zur Normal-Zieltemperatur weiter, nötigenfalls mit Netzstrom.
+- **Akku-Vorrang flattert nicht mehr:** Nach Erreichen der Ladestand-Grenze gilt der Vorrang erst
+  5 Prozentpunkte darunter wieder. Vorher sprang er an der Grenze hin und her.
+
+Dazu: Simulationstests für die Regelung (`tests/`), gemessenes Startverhalten des Geräts in
+`docs/geraete-grenzen.md`.
+
 ## [2.2.1] - 2026-11-06
 
 **Speicher-Grafik: aussagekräftigerer Farbverlauf.**

@@ -35,6 +35,7 @@ from .const import (
     CONF_COP_REF_DATE,
     CONF_DASHBOARD_ENABLED,
     CONF_DASHBOARD_IMAGE,
+    CONF_EMERGENCY_SENSOR,
     CONF_HEAT_EXCHANGER,
     CONF_EMERGENCY_CRITICAL,
     CONF_EMERGENCY_ENABLED,
@@ -58,6 +59,9 @@ from .const import (
     CONF_PV_BOOST_ONLY_NEGATIVE_PRICE,
     CONF_PV_COLDSTART,
     CONF_PV_COLDSTART_DELTA,
+    CONF_PV_GOAL_DEADLINE,
+    CONF_PV_GOAL_ENABLED,
+    CONF_PV_GOAL_RATE,
     CONF_PV_MIN_RUN,
     CONF_PV_DEBOUNCE,
     CONF_PV_ESCALATION,
@@ -85,7 +89,13 @@ from .const import (
     DEFAULT_BAUDRATE,
     DEFAULT_CONNECTION_TYPE,
     DEFAULT_DASHBOARD_ENABLED,
+    DEFAULT_EMERGENCY_SENSOR,
     DEFAULT_HEAT_EXCHANGER,
+    DEFAULT_PV_GOAL_DEADLINE,
+    DEFAULT_PV_GOAL_ENABLED,
+    DEFAULT_PV_GOAL_RATE,
+    EMERGENCY_SENSOR_TOP,
+    EMERGENCY_SENSOR_WATER,
     HEAT_EXCHANGER_OPTIONS,
     DEFAULT_EMERGENCY_CRITICAL,
     DEFAULT_EMERGENCY_MODE,
@@ -191,6 +201,13 @@ _EMERGENCY_MODE = selector.SelectSelector(
         mode=selector.SelectSelectorMode.DROPDOWN,
     )
 )
+_EMERGENCY_SENSOR = selector.SelectSelector(
+    selector.SelectSelectorConfig(
+        options=[EMERGENCY_SENSOR_WATER, EMERGENCY_SENSOR_TOP],
+        translation_key="emergency_sensor",
+        mode=selector.SelectSelectorMode.DROPDOWN,
+    )
+)
 _PV_MODE = selector.SelectSelector(
     selector.SelectSelectorConfig(
         options=[PV_MODE_OFF, PV_MODE_COORDINATOR, PV_MODE_EXECUTOR],
@@ -261,6 +278,10 @@ _KELVIN = selector.NumberSelector(
     selector.NumberSelectorConfig(min=0, max=30, step=1, unit_of_measurement="K",
                                   mode=selector.NumberSelectorMode.SLIDER)
 )
+_RATE = selector.NumberSelector(
+    selector.NumberSelectorConfig(min=1, max=10, step=0.1, unit_of_measurement="K/h",
+                                  mode=selector.NumberSelectorMode.BOX)
+)
 _STARTS = selector.NumberSelector(
     selector.NumberSelectorConfig(min=1, max=5, step=1, mode=selector.NumberSelectorMode.BOX)
 )
@@ -299,6 +320,8 @@ def _protection_schema(o: dict[str, Any], full: bool) -> vol.Schema:
     }
     if full:
         fields.update({
+            vol.Optional(CONF_EMERGENCY_SENSOR,
+                         default=o.get(CONF_EMERGENCY_SENSOR, DEFAULT_EMERGENCY_SENSOR)): _EMERGENCY_SENSOR,
             vol.Optional(CONF_EMERGENCY_CRITICAL,
                          default=o.get(CONF_EMERGENCY_CRITICAL, DEFAULT_EMERGENCY_CRITICAL)): _TEMP,
             vol.Optional(CONF_EMERGENCY_RECOVER,
@@ -350,7 +373,7 @@ _PV_SECTIONS = (SECTION_BATTERY, SECTION_HEATER, SECTION_TIMING)
 def _pv_detail_schema(o: dict[str, Any], mode: str) -> vol.Schema:
     """Modus-spezifische PV-Felder (zweiter Schritt).
 
-    - **Coordinator:** oben PV-Sensor und die beiden Zieltemperaturen, darunter
+    - **Coordinator:** oben PV-Sensor, die beiden Zieltemperaturen und das Tagesziel, darunter
       einklappbare Abschnitte *Hausakku & Vorrang*, *Heizstab & Strompreis* und
       *Zeiten & Starts (Experte)* – sonst wären es 24 Felder auf einer Seite.
       Werte kommen je Abschnitt verschachtelt zurück (``_flatten``).
@@ -407,10 +430,15 @@ def _pv_detail_schema(o: dict[str, Any], mode: str) -> vol.Schema:
         vol.Optional(CONF_PV_MAX_STARTS, default=o.get(CONF_PV_MAX_STARTS, DEFAULT_PV_MAX_STARTS)): _STARTS,
         vol.Optional(CONF_PV_DEBOUNCE, default=o.get(CONF_PV_DEBOUNCE, DEFAULT_PV_DEBOUNCE)): int,
         vol.Optional(CONF_PV_MIN_OFF, default=o.get(CONF_PV_MIN_OFF, DEFAULT_PV_MIN_OFF)): int,
+        vol.Optional(CONF_PV_GOAL_RATE, default=o.get(CONF_PV_GOAL_RATE, DEFAULT_PV_GOAL_RATE)): _RATE,
     })
     return vol.Schema({
         vol.Optional(CONF_PV_SENSOR): _PV_SENSOR,
         **temps,
+        vol.Optional(CONF_PV_GOAL_ENABLED,
+                     default=o.get(CONF_PV_GOAL_ENABLED, DEFAULT_PV_GOAL_ENABLED)): bool,
+        vol.Optional(CONF_PV_GOAL_DEADLINE,
+                     default=o.get(CONF_PV_GOAL_DEADLINE, DEFAULT_PV_GOAL_DEADLINE)): _TIME,
         vol.Required(SECTION_BATTERY): section(battery, {"collapsed": True}),
         vol.Required(SECTION_HEATER): section(heater, {"collapsed": True}),
         vol.Required(SECTION_TIMING): section(timing, {"collapsed": True}),

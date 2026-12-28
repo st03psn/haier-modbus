@@ -88,6 +88,21 @@ die WP-Maximaltemperatur, gemessen an der **kältesten** Schicht (Tank unten), u
 sehr knapp. **60 °C** empfohlen (auch die DVGW-übliche Abtötungsschwelle), `legionella_target`
 65 °C.
 
+## Startverhalten des Geräts (Feldmessung)
+
+Gemessen an einer realen HP200M7-F9 im November und Dezember 2026; Grundlage für das Tagesziel
+und den Abbruch-Schutz in `pv.py`:
+
+- **Selbststart im ECO-Programm:** ab 10 Uhr, wenn **Tank oben** (Reg 8) mindestens **5 K** unter
+  dem Sollwert liegt (Soll 50 → oben ≤ 45 °C). Die Wassertemperatur (Reg 7) entscheidet nicht:
+  Bei oben 46 °C blieb das Gerät 3 h 39 min aus. Eine Ausnahme bei angezeigten 46 °C. Der späteste
+  beobachtete Start lag bei 14:52; Fensterende und Abstand bei anderem Sollwert sind unbekannt.
+- **Reg 7 ist der Mittelwert** aus oben und unten (Abweichung höchstens 0,5 K).
+- **AUTO mit Sollwert 65 °C** startet den Verdichter nach rund 3–3,5 min, auch bei warmem oberen
+  Fühler.
+- **Zurückschalten 65/AUTO → 50/ECO** stoppt den Verdichter binnen etwa 1 min, auch weit unter 50 °C.
+- **Aufheizrate unter 50 °C:** Median 3,5 K/h, unteres Viertel 2,8 K/h.
+
 ## Offener Punkt: geräteeigene Sterilisation
 
 Laut Hersteller heizt das Gerät bei aktivierter Sterilisationsfunktion

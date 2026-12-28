@@ -33,6 +33,22 @@ Normalisierung.
   Reserve für ungewöhnlich hohen Warmwasserbedarf. Fällt die Temperatur nachts unter die
   Basis, heizt das Gerät regulär nach; wird es kritisch, eskaliert ``emergency.py``.
 
+**Tagesziel mit Frist (v2.3.0, optional ``pv_goal_enabled``):** Einmal am Tag soll der
+Speicher die Normal-Zieltemperatur erreichen – Warmwasser geht dabei vor Akku.
+- **Offen** ab der Morgen-Uhrzeit, bis Reg 7 das Ziel zeigt. Jede Quelle zählt, auch der
+  Selbststart des Geräts im ECO-Programm (startet bei Tank oben ≤ Soll − 5 K); dann folgt
+  kein weiterer Start.
+- **PV-Start** ab ``pv_coldstart`` auf dem *rohen* Überschuss, also auch, wenn der Akku lädt.
+- **Start zur Frist** ``Frist − Defizit / Aufheizrate``, unabhängig von PV, Akku und
+  Vorrang-Sperre. Das fängt Tage ab, an denen der Speicher oben noch warm, unten aber kalt
+  ist – das ECO-Programm startet dann nicht (Live-Fall 28.12.: oben 52, unten 35 °C).
+- Danach gilt unverändert die Leiter mit Akku-Vorrang. Das Tagesziel ersetzt den Morgen-Start.
+
+**Abbruch-Schutz (v2.3.0, immer aktiv):** Ein laufender Erhöht-Zyklus wird nicht auf Normal
+zurückgeschaltet, solange das Wasser unter der Normal-Zieltemperatur liegt. Der Wechsel auf
+Normal/ECO stoppt den Verdichter auch weit unter dem Ziel, und ein Neustart bleibt aus,
+solange der Speicher oben noch warm ist (28.12.: zwei Abbrüche bei 43 und 44 °C).
+
 **Schicht 2 — Heizstab/Boost, auf dem *normalisierten* Überschuss ("verfügbar"):**
 - Der Überschusssensor ist einspeisungsbasiert (Eigenaufnahme bereits abgezogen) – der
   Heizstab senkt beim Einschalten seinen eigenen Messwert. ``verfügbar`` macht das Signal
@@ -106,6 +122,9 @@ from .const import (
     CONF_PV_COLDSTART_DELTA,
     CONF_PV_DEBOUNCE,
     CONF_PV_ESCALATION,
+    CONF_PV_GOAL_DEADLINE,
+    CONF_PV_GOAL_ENABLED,
+    CONF_PV_GOAL_RATE,
     CONF_PV_HEATER_POWER,
     CONF_PV_HIGH,
     CONF_PV_HOLD,
@@ -126,6 +145,9 @@ from .const import (
     DEFAULT_PV_COLDSTART,
     DEFAULT_PV_COLDSTART_DELTA,
     DEFAULT_PV_DEBOUNCE,
+    DEFAULT_PV_GOAL_DEADLINE,
+    DEFAULT_PV_GOAL_ENABLED,
+    DEFAULT_PV_GOAL_RATE,
     DEFAULT_PV_HEATER_POWER,
     DEFAULT_PV_HIGH,
     DEFAULT_PV_HOLD,
@@ -174,6 +196,18 @@ _MORNING_WINDOW_H = 3
 # Anheben an; 10 min lassen genug Luft für Abtau-/Anlaufverzögerungen.
 _DEAD_START_S = 10 * 60
 
+# Tagesziel (v2.3.0): so lange nach der Frist wird noch gestartet (z. B. HA war aus),
+# danach gilt das Ziel für den Tag als verpasst.
+_GOAL_GRACE_H = 3
+# Mindestdefizit (K) für einen eigenen Start: per PV bzw. zur Frist. 1 K unter dem Ziel
+# lohnt keinen Verdichterstart.
+_GOAL_DELTA_PV = 3
+_GOAL_DELTA_DEADLINE = 2
+
+# Akku-Vorrang (v2.3.0): einmal aufgehoben, gilt er erst so viele Prozentpunkte unter
+# ``pv_battery_soc_limit`` wieder – sonst springt er an der Grenze im Minutentakt.
+_SOC_HYSTERESIS = 5
+
 
 # Leistungssensoren dürfen in W, kW oder MW vorliegen (device_class power). Ohne
 # Umrechnung würde ein Akku-Sensor mit 2,7 kW als 2,7 W abgezogen (praktisch wirkungslos).
@@ -187,13 +221,13 @@ _PRIORITY_STATES = {
 }
 
 
-def _parse_time(raw) -> time:
-    """"HH:MM" / "HH:MM:SS" -> time; bei Unsinn Default 10:00."""
+def _parse_time(raw, default: time = time(10, 0)) -> time:
+    """"HH:MM" / "HH:MM:SS" -> time; bei Unsinn ``default``."""
     try:
         parts = str(raw).split(":")
         return time(int(parts[0]), int(parts[1]))
     except (ValueError, IndexError):
-        return time(10, 0)
+        return default
 
 
 class PvController:
@@ -257,8 +291,21 @@ class PvController:
         self._start_pending_day = None
         self._dead_start_water: int | None = None
         self._dead_start_day = None
+        # Tagesziel (v2.3.0). Persistiert: Tag, an dem das Ziel erreicht wurde, und Grund
+        # des laufenden, von uns dafür gestarteten Zyklus ("pv"/"deadline"). Ohne Letzteren
+        # hielte ``_hold_run`` nach einem Neustart 65 °C bis zum Laufende, auch aus dem Netz.
+        self._goal_day = None
+        self._goal_run: str | None = None
+        self._goal_cand: bool | None = None    # Entprellung des PV-Starts
+        self._goal_since = None
+        self._goal_ready = False
+        self._goal_retry_at = None             # frühester neuer Versuch nach Leerlauf-Start
+        self._goal_info: dict = {}             # Status-Attribute
+        # Akku-Vorrang gerade aufgehoben? (Hysterese, v2.3.0)
+        self._soc_released = False
         # Live-Status (vom Diagnose-Sensor gelesen): aktueller Regel-Zustand.
         #   state: off | base | normal | boost | manual | held
+        #          | goal_open | goal_heat (Tagesziel offen bzw. Lauf dafür, v2.3.0)
         #   (interne Keys – die Anzeigetexte lauten Normal/Erhöht/Boost, s. Übersetzungen)
         self.status: dict = {
             "state": "off", "surplus": None, "setpoint": None,
@@ -266,6 +313,7 @@ class PvController:
             "wp_target": None, "manual_hold": False, "boost_owned": False,
             "starts_today": 0,
             "surplus_raw": None, "battery_charge": None, "priority": None,
+            "goal_reached": None, "goal_latest_start": None, "goal_reason": None,
         }
         # Zerlegung des effektiven Überschusses (v1.20.0) für den Status-Sensor.
         self._surplus_info: dict = {}
@@ -291,6 +339,9 @@ class PvController:
             "surplus_raw": self._surplus_info.get("surplus_raw"),
             "battery_charge": self._surplus_info.get("battery_charge"),
             "priority": self._surplus_info.get("priority"),
+            "goal_reached": self._goal_info.get("reached"),
+            "goal_latest_start": self._goal_info.get("latest_start"),
+            "goal_reason": self._goal_info.get("reason"),
         }
 
     async def _ensure_loaded(self, coordinator) -> None:
@@ -326,6 +377,9 @@ class PvController:
             self._pv_high_clamped_warned = bool(data.get("pv_high_clamped_warned", False))
             if data.get("owned_setpoint") is not None:
                 self._owned_setpoint = int(data["owned_setpoint"])
+            if data.get("goal_day"):
+                self._goal_day = dt_util.parse_date(data["goal_day"])
+            self._goal_run = data.get("goal_run")
 
     async def _save_store(self) -> None:
         if self._store is None:
@@ -337,6 +391,8 @@ class PvController:
             "boost_applied": self._boost_applied,
             "pv_high_clamped_warned": self._pv_high_clamped_warned,
             "owned_setpoint": self._owned_setpoint,
+            "goal_day": self._goal_day.isoformat() if self._goal_day else None,
+            "goal_run": self._goal_run,
         })
 
     async def _mark_kicked(self, day) -> None:
@@ -365,6 +421,11 @@ class PvController:
         self._coldstart_cand = None
         self._coldstart_since = None
         self._coldstart_ready = False
+        self._goal_cand = None
+        self._goal_since = None
+        self._goal_ready = False
+        self._goal_retry_at = None
+        self._goal_info = {}
         self._hold_run = False
         self._run_since = None
         self._start_pending = None
@@ -516,7 +577,9 @@ class PvController:
         1. Vorrang-Sperre ``on`` -> 0. Nur ``on`` sperrt; ``unavailable`` nicht (eine
            offline Wallbox lädt auch kein Auto).
         2. Kein Akku-Sensor -> roher Wert (Verhalten wie bis v1.19).
-        3. Ladestand ≥ ``pv_battery_soc_limit`` -> roher Wert (Akku-Ladung zählt wieder).
+        3. Ladestand ≥ ``pv_battery_soc_limit`` -> roher Wert (Akku-Ladung zählt wieder),
+           bis er ``_SOC_HYSTERESIS`` Punkte darunter fällt (v2.3.0). Live-Fall 28.12.:
+           Der Vorrang sprang bei 94–95 % mehrfach um und verzögerte den Start.
            SoC nicht lesbar -> Vorrang gilt weiter (konservativ).
         4. Akku-Sensor nicht lesbar -> 0 (fail-safe, s. Modul-Docstring).
         5. sonst ``max(0, roh − Akku-Ladung)``.
@@ -544,8 +607,12 @@ class PvController:
         if soc_eid:
             soc = state_float(self.hass, soc_eid)
             limit = float(o.get(CONF_PV_BATTERY_SOC_LIMIT, DEFAULT_PV_BATTERY_SOC_LIMIT))
-            if soc is not None and soc >= limit:
-                return raw
+            if soc is not None:
+                self._soc_released = soc >= (
+                    limit - _SOC_HYSTERESIS if self._soc_released else limit
+                )
+                if self._soc_released:
+                    return raw
 
         value = self._power_w(battery)
         if value is None:
@@ -621,6 +688,87 @@ class PvController:
             return
         if mode != want_mode and await coordinator.write_value(REG_MODE, want_mode):
             _LOGGER.debug("PV: Modus -> %s", "AUTO" if want_mode == MODE_AUTO else "ECO")
+
+    def _detect_manual(self, current: int, now) -> None:
+        """Manuellen Eingriff (Display/HA) erkennen bzw. am Tageswechsel vergessen.
+
+        Eingriff = Ist-Sollwert weicht vom zuletzt SELBST geschriebenen Wert ab. Läuft seit
+        v2.3.0 am Anfang der Auswertung, damit ein Start für das Tagesziel einen gerade
+        gesetzten Wert nicht im selben Poll überschreibt.
+        """
+        if (self._manual_hold and self._manual_day is not None
+                and now.date() != self._manual_day):
+            self._manual_hold = False
+            self._manual_day = None
+            self._last_written = None
+        if self._last_written is not None and current != int(self._last_written):
+            if not self._manual_hold:
+                self._manual_hold = True
+                self._manual_day = now.date()
+                _LOGGER.debug("PV: manueller Eingriff erkannt (Soll %d) -> Schutz bis Morgen-Start/Kaltstart",
+                              current)
+
+    async def _end_goal_run(self) -> None:
+        """Merker „dieser Lauf dient dem Tagesziel“ löschen."""
+        if self._goal_run is not None:
+            self._goal_run = None
+            await self._save_store()
+
+    async def _track_goal(self, o: dict, data: dict[int, int], now, t_base: float) -> None:
+        """Tagesziel erreicht? Läuft vor Legionellen-/Notheizungs-Rücktritt: Jede
+        Wärmequelle zählt. Vor der Morgen-Uhrzeit zählt es nicht – sonst gälte Restwärme
+        vom Vortag als erreicht, und nach dem Duschen heizte niemand mehr nach."""
+        water = data.get(REG_WATER_TEMP)
+        if water is None or water < t_base:
+            return
+        await self._end_goal_run()
+        morning = _parse_time(o.get(CONF_PV_MORNING_TIME, DEFAULT_PV_MORNING_TIME))
+        if (o.get(CONF_PV_GOAL_ENABLED, DEFAULT_PV_GOAL_ENABLED)
+                and now.time() >= morning and self._goal_day != now.date()):
+            self._goal_day = now.date()
+            await self._save_store()
+            _LOGGER.debug("PV: Tagesziel %.0f °C erreicht", t_base)
+
+    @staticmethod
+    def _goal_times(o: dict, now, morning_dt, deficit: float):
+        """(spätester Start, Ende des Startfensters) für das Tagesziel."""
+        deadline = _parse_time(o.get(CONF_PV_GOAL_DEADLINE, DEFAULT_PV_GOAL_DEADLINE), time(15, 0))
+        deadline_dt = max(morning_dt, now.replace(hour=deadline.hour, minute=deadline.minute,
+                                                  second=0, microsecond=0))
+        rate = max(0.5, float(o.get(CONF_PV_GOAL_RATE, DEFAULT_PV_GOAL_RATE)))
+        latest = max(morning_dt, deadline_dt - timedelta(hours=max(0.0, deficit) / rate))
+        return latest, deadline_dt + timedelta(hours=_GOAL_GRACE_H)
+
+    async def _start_goal(self, coordinator, data, reason: str, temp: float,
+                          t_base: float, current: int, now) -> bool:
+        """Lauf für das Tagesziel starten (Sollwert ``temp``, AUTO); False = Schreibfehler.
+
+        AUTO mit Erhöht-Sollwert, weil dieser Start auch bei warmem oberen Fühler gelingt
+        (belegt: 3–3,5 min); beendet wird der Lauf bei der Normal-Zieltemperatur.
+        """
+        target = int(min(max(int(temp), SET_TEMP_MIN), SET_TEMP_MAX))
+        if current != target and not await self._write_setpoint(coordinator, target):
+            return False
+        self._wp_target = temp
+        self._wp_cand = None
+        self._wp_since = None
+        self._goal_run = reason
+        self._start_pending, self._start_pending_day = now, now.date()
+        await self._register_start(now.date())   # speichert auch ``_goal_run``
+        await self._apply_mode(coordinator, data, MODE_AUTO, target)
+        self._last_logged = target
+        why = "PV-Überschuss" if reason == "pv" else "Frist"
+        msg = f"Tagesziel {t_base:.0f} °C: Start ({why})"
+        _LOGGER.info("PV: %s", msg)
+        payload = {"name": "BWWP PV-Überschuss", "message": msg, "domain": DOMAIN}
+        if self._setpoint_eid is None:
+            self._setpoint_eid = er.async_get(self.hass).async_get_entity_id(
+                "number", DOMAIN, f"{coordinator.entry.entry_id}_set_temp"
+            )
+        if self._setpoint_eid:
+            payload["entity_id"] = self._setpoint_eid
+        self.hass.bus.async_fire(_EVENT_LOGBOOK_ENTRY, payload)
+        return True
 
     async def _check_dead_start(self, coordinator, running: bool, current: int,
                                 water: float, t_base: float, now) -> None:
@@ -705,7 +853,8 @@ class PvController:
             return
         _, t_base = self._temps(o)
         base = int(min(max(int(t_base), SET_TEMP_MIN), SET_TEMP_MAX))
-        if int(current) == owned and owned > base:
+        # ``_goal_run``: Lauf für das Tagesziel ohne Erhöht-Stufe steht auf Basis/AUTO.
+        if int(current) == owned and (owned > base or self._goal_run is not None):
             ok = await coordinator.write_value(REG_SET_TEMP, base)
             if ok and mode == MODE_AUTO:
                 ok = await coordinator.write_value(REG_MODE, MODE_ECO)
@@ -769,6 +918,7 @@ class PvController:
             if self._boost_applied:
                 await self._release_heater(coordinator, data)
             await self._release_setpoint(coordinator, data, o)
+            await self._end_goal_run()
             self._reset()
             self._surplus_info = {}
             self._set_status("off", None, None, None, False)
@@ -780,6 +930,8 @@ class PvController:
         # ``>= t_normal - 0.5``-Vergleiche auch die Basis -> Status „Erhöht" und Modus
         # AUTO rund um die Uhr (auch nachts, ohne ECO-Fenster).
         elevated_ok = t_normal > t_base
+        goal_enabled = bool(o.get(CONF_PV_GOAL_ENABLED, DEFAULT_PV_GOAL_ENABLED))
+        await self._track_goal(o, data, now, t_base)
 
         # Läuft gerade die Legionellen-Desinfektion, besitzt sie Sollwert/Modus
         # (65 °C). Die PV-Sollwert-Regelung pausiert, damit sie nicht dagegen
@@ -787,6 +939,7 @@ class PvController:
         if coordinator.legionella.active:
             self._track_running(data, now, t_base)   # W6: Zeitstempel laufen weiter
             self._start_pending = None   # Leerlauf-Schutz: Lauf gehört jetzt Legionellen
+            await self._end_goal_run()
             # K6: lief der Heizstab beim Start des Laufs, muss das Bit SOFORT (ein
             # Poll) geräumt werden - sonst bleibt es für die gesamte, ausdrücklich
             # timeoutlose Laufdauer stehen (verletzt die eigene Zusicherung
@@ -810,9 +963,13 @@ class PvController:
 
         raw_surplus = self._power_w(o.get(CONF_PV_SENSOR))
         if raw_surplus is None:
-            return
+            if not goal_enabled:
+                return
+            # Der Start zur Frist darf nicht am PV-Sensor hängen: ohne Wert kein Überschuss.
+            raw_surplus = 0.0
         # v1.20.0: Vorrang-Sperre / Akku-Vorrang -> effektiver Überschuss. Ab hier
-        # arbeiten ALLE Stufen (Kaltstart, Piggyback, Halten, Heizstab) nur noch darauf.
+        # arbeiten alle Stufen (Kaltstart, Piggyback, Halten, Heizstab) nur noch darauf –
+        # Ausnahme: der PV-Start für das offene Tagesziel (roher Wert, v2.3.0).
         surplus = self._effective_surplus(o, raw_surplus)
         # Sperre bzw. unlesbarer Akku: Überschuss ist künstlich 0. Der Heizstab muss dann
         # explizit aus – ``verfügbar = 0 + P_heizstab`` könnte mit gemessener Leistung
@@ -825,6 +982,7 @@ class PvController:
         if current is None:
             return
         current = float(current)
+        water_known = data.get(REG_WATER_TEMP) is not None
         water = float(data.get(REG_WATER_TEMP) or 0)
 
         hold = float(o.get(CONF_PV_HOLD, DEFAULT_PV_HOLD))
@@ -846,12 +1004,15 @@ class PvController:
         # sofort neu bewerten und absenken.
         if self._wp_target is None:
             self._wp_target = current
-            if running:
+            # Ein Lauf für das Tagesziel wird nicht gehalten: er endet bei der Normal-
+            # Zieltemperatur, auch wenn HA zwischendurch neu gestartet ist.
+            if running and self._goal_run is None:
                 self._hold_run = True
 
         # Baseline für die Manuell-Erkennung setzen, falls noch nie selbst geschrieben.
         if self._last_written is None:
             self._last_written = int(current)
+        self._detect_manual(int(current), now)
 
         max_starts = int(o.get(CONF_PV_MAX_STARTS, DEFAULT_PV_MAX_STARTS))
 
@@ -862,7 +1023,8 @@ class PvController:
         morning_dt = now.replace(hour=morning.hour, minute=morning.minute,
                                  second=0, microsecond=0)
         in_morning_window = morning_dt <= now < morning_dt + timedelta(hours=_MORNING_WINDOW_H)
-        if (o.get(CONF_PV_MORNING_ENABLED, DEFAULT_PV_MORNING_ENABLED)
+        # Bei aktivem Tagesziel endet hier nur der manuelle Schutz; den Start übernimmt 1b).
+        if ((goal_enabled or o.get(CONF_PV_MORNING_ENABLED, DEFAULT_PV_MORNING_ENABLED))
                 and in_morning_window and self._last_kick_day != now.date()):
             await self._mark_kicked(now.date())
             # Natürlicher täglicher Reset: ein evtl. manueller Sollwert-Schutz
@@ -883,7 +1045,8 @@ class PvController:
             # käme den ganzen Tag nicht mehr zum Zug. Ein Start wird deshalb nur
             # gezählt, wenn der Sollwert tatsächlich angehoben wird.
             target = int(min(max(int(t_base), SET_TEMP_MIN), SET_TEMP_MAX))
-            if (water < t_base and current < t_normal and int(current) != target
+            if (not goal_enabled
+                    and water < t_base and current < t_normal and int(current) != target
                     and self._starts_today(now.date()) < max_starts
                     and self._start_allowed(o, running, now)):
                 self._wp_target = t_base
@@ -912,6 +1075,62 @@ class PvController:
         #    letzten Grad nachpolieren.
         await self._check_dead_start(coordinator, running, int(current), water, t_base, now)
         coldstart_w = float(o.get(CONF_PV_COLDSTART, DEFAULT_PV_COLDSTART))
+
+        # 1b) Tagesziel mit Frist (v2.3.0), s. Modul-Docstring.
+        if self._goal_run and not running and self._start_pending is None:
+            # Lauf zu Ende (oder leer gelaufen), bevor das Ziel erreicht war.
+            await self._end_goal_run()
+            self._goal_retry_at = now + timedelta(
+                minutes=float(o.get(CONF_PV_MIN_OFF, DEFAULT_PV_MIN_OFF)))
+        goal_active = False
+        if goal_enabled:
+            deficit = t_base - water
+            latest, goal_end = self._goal_times(o, now, morning_dt, deficit)
+            reached = self._goal_day == now.date()
+            goal_active = (water_known and not reached
+                           and (morning_dt <= now < goal_end or self._goal_run is not None))
+            self._goal_info = {
+                "reached": reached,
+                "latest_start": (latest.isoformat() if goal_active and not running
+                                 and deficit >= _GOAL_DELTA_DEADLINE else None),
+                "reason": None,
+            }
+            can_start = (
+                goal_active and not running and not self._manual_hold
+                and self._start_pending is None and now < goal_end
+                and self._start_allowed(o, running, now)
+                and (self._goal_retry_at is None or now >= self._goal_retry_at)
+            )
+            if (can_start and deficit >= _GOAL_DELTA_PV
+                    and raw_surplus > 0 and raw_surplus >= coldstart_w
+                    and self._surplus_info.get("priority") != "lock"):
+                self._goal_ready = self._debounced(
+                    "_goal_cand", "_goal_since", True, now, debounce_s, self, self._goal_ready
+                )
+            else:
+                self._goal_cand = None
+                self._goal_since = None
+                self._goal_ready = False
+            reason = None
+            if self._goal_ready:
+                reason = "pv"
+            elif can_start and deficit >= _GOAL_DELTA_DEADLINE and now >= latest:
+                reason = "deadline"
+            if reason and await self._start_goal(
+                    coordinator, data, reason, t_normal if elevated_ok else t_base,
+                    t_base, int(current), now):
+                self._goal_cand = None
+                self._goal_since = None
+                self._goal_ready = False
+                self._goal_info["reason"] = reason
+                self._set_status("goal_heat", surplus, self._last_written, running, False)
+                return
+            if running and goal_active:
+                self._goal_info["reason"] = self._goal_run or (
+                    "pv" if elevated_ok and self._wp_target >= t_normal - 0.5 else "device")
+        else:
+            self._goal_info = {}
+
         coldstart_delta = float(o.get(CONF_PV_COLDSTART_DELTA, DEFAULT_PV_COLDSTART_DELTA))
         if self._dead_start_day != now.date():
             self._dead_start_water = None   # Tageswechsel: Sperre aus dem Leerlauf vergessen
@@ -1004,8 +1223,16 @@ class PvController:
             and run_elapsed_s is not None
             and run_elapsed_s < min_run_s
         )
-        if holding_min_run:
-            wp_want = t_normal   # Mindestlaufzeit erzwingt Halten, unabhängig vom Überschuss
+        # Abbruch-Schutz (v2.3.0): unter der Normal-Zieltemperatur nicht zurückschalten – das
+        # stoppte den Verdichter mitten in der Grundladung. Ein für das Tagesziel gestarteter
+        # Lauf wird schon während des Anlaufs gehalten (Entprellzeit < Anlaufzeit möglich).
+        holding_base = (
+            elevated_ok and self._wp_target >= t_normal - 0.5
+            and water_known and water < t_base
+            and (running or (self._goal_run is not None and self._start_pending is not None))
+        )
+        if holding_min_run or holding_base:
+            wp_want = t_normal   # Halten, unabhängig vom Überschuss
         self._wp_target = self._debounced(
             "_wp_cand", "_wp_since", wp_want, now, debounce_s, self, self._wp_target
         )
@@ -1029,21 +1256,8 @@ class PvController:
 
         # 5) Effektiver Sollwert: Boost nutzt DENSELBEN Sollwert wie Erhöht (Leistungssenke,
         #    keine eigene Temperaturstufe, AP2) – der WP-Zyklus-Sollwert ist bereits das
-        #    Ziel. Manueller Eingriff (Display/HA) = Ist-Sollwert weicht vom zuletzt SELBST
-        #    geschriebenen Wert ab -> Sollwert bis zum nächsten Morgen-Start/Kaltstart in
-        #    Ruhe lassen.
-        if (self._manual_hold and self._manual_day is not None
-                and now.date() != self._manual_day):
-            self._manual_hold = False
-            self._manual_day = None
-            self._last_written = None
-        if self._last_written is not None and int(current) != int(self._last_written):
-            if not self._manual_hold:
-                self._manual_hold = True
-                self._manual_day = now.date()
-                _LOGGER.debug("PV: manueller Eingriff erkannt (Soll %d) -> Schutz bis Morgen-Start/Kaltstart",
-                              int(current))
-
+        #    Ziel. Ein manueller Eingriff (``_detect_manual``) lässt den Sollwert bis zum
+        #    nächsten Morgen-Start/Kaltstart in Ruhe.
         effective = self._wp_target
         target = int(min(max(int(effective), SET_TEMP_MIN), SET_TEMP_MAX))
 
@@ -1074,6 +1288,8 @@ class PvController:
         if not self._manual_hold and not self._hold_run:
             if elevated_ok and self._wp_target >= t_normal - 0.5:   # Erhöht (bzw. Boost)
                 want_mode = MODE_AUTO
+            elif self._goal_run is not None:         # Tagesziel ohne Erhöht-Stufe
+                want_mode = MODE_AUTO
             elif self._wp_target <= t_base + 0.5:   # Basis
                 want_mode = MODE_ECO
             else:                                    # Bootstrap-Zwischenwert: konservativ ECO
@@ -1092,6 +1308,10 @@ class PvController:
             return
         if self._heater_on:
             state = "boost"
+        elif goal_active and (running or self._goal_run is not None):
+            state = "goal_heat"
+        elif goal_active:
+            state = "goal_open"
         elif elevated_ok and self._wp_target >= t_normal - 0.5:
             state = "normal"
         elif (prio := self._shown_priority(now, debounce_s)) is not None:

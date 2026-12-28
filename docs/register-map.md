@@ -19,8 +19,8 @@ Native Schnittstelle: **Modbus RTU, 9600 bps, 8N1** (TCP via RTU↔TCP-Gateway).
 | 4  | Warmwasser % | R | 0x03 | 0..100 laut PDF; **real max. 96 = voll** (8er-Stufen), Integration skaliert auf 0..100 |
 | 5  | Zieltemperatur | R | 0x03 | °C, 1..100 |
 | 6  | Solltemperatur (user set) | RW | 0x03/0x10 | °C, 35..75 — **Registergrenze, nicht Gerätegrenze**, s. u. |
-| 7  | Wassertemperatur (Ist) | R | 0x03 | °C, 0..100 |
-| 8  | Tank oben | R | 0x03 | °C, 0..100 |
+| 7  | Wassertemperatur (Ist) | R | 0x03 | °C, 0..100 — gemessen: Mittelwert aus Reg 8 und 9 |
+| 8  | Tank oben | R | 0x03 | °C, 0..100 — löst den ECO-Selbststart aus, s. `geraete-grenzen.md` |
 | 9  | Tank unten | R | 0x03 | °C, 0..100 |
 | 10 | Umgebungstemperatur | R | 0x03 | °C, **int16 vorzeichenbehaftet** (-50..100) |
 | 11–17 | RTC (7 Register) | R | 0x03 | 11 Jahr (YY, 24=2024) · 12 Monat · 13 Tag · 14 Woche (1–7) · 15 Std · 16 Min · 17 Sek — ausgewertet als Diagnose „Uhr-Abweichung“ (nur lesbar, nicht stellbar) |

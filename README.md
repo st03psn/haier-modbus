@@ -66,6 +66,10 @@ Inoffiziell ist sie **erst ab Produktionsdatum ~April 2025** verbaut. So prüfst
   ab"** ab 5 min. Die Geräteuhr ist per Modbus nur lesbar – stellen lässt sie sich nur am
   Bedienteil.
 - **PV-Überschuss-Steuerung** eingebaut (optional): Modi Aus / Coordinator / Executor (HEMS-Client).
+- **Tagesziel Warmwasser** (optional, Coordinator, ab v2.3.0): einmal am Tag die
+  Normal-Zieltemperatur bis zu einer Frist, möglichst mit PV und vor dem Hausakku.
+- **Schutzfunktionen** (optional): Notfall-Nachheizung bei kritischer Temperatur und
+  Legionellen-Schutz.
 - **Editierbares Dashboard** (Storage-Modus, eine Seite, zweisprachig) wird automatisch angelegt.
 - **Ein Block-Read** (Register 1–90) je Intervall (Standard 5 s).
 
@@ -90,8 +94,8 @@ Oder von Hand:
    USB/RS485-Adapters, Baudrate `9600`. Dann Slave `1` und Modell.
 5. **Energie & COP:** Zähler wählen (leer = Geräteregister).
 6. **Schutzfunktionen:** Notfall-Nachheizung (empfohlen) und Legionellen-Schutz.
-7. **PV-Überschuss (optional):** Modus, danach Sensor und Zieltemperaturen; Feineinstellungen
-   in einklappbaren Abschnitten.
+7. **PV-Überschuss (optional):** Modus, danach Sensor, Zieltemperaturen und Tagesziel;
+   Feineinstellungen in einklappbaren Abschnitten.
 
 Später ändern: *Einstellungen → Geräte & Dienste → Haier → Konfigurieren* – ein Menü mit
 *Verbindung & Gerät · Energie & COP · PV-Überschuss · Schutzfunktionen · Dashboard*.
@@ -147,7 +151,8 @@ Volle Tabelle: [`docs/fault-codes.md`](docs/fault-codes.md).
 > **Voraussetzung – externe Leistungsmessung (W):** Die Modbus-Schnittstelle liefert
 > nur kumulative **kWh**-Register, **keine Momentanleistung**. Der Coordinator-Modus
 > braucht daher einen externen **Watt**-Sensor: den **PV-Überschuss-Sensor**
-> (`sensor.pv_uberschuss_watt`, roh, kappt bei 0). Ohne ihn bleibt der Coordinator inaktiv.
+> (`sensor.pv_uberschuss_watt`, roh, kappt bei 0). Ohne ihn bleibt der Coordinator inaktiv;
+> fällt der Sensor nur zeitweise aus, startet ein aktives Tagesziel trotzdem zur Frist.
 
 > **Akku, Auto & Vorrang (ab v1.20.0):** Die Regelung erwartet einen
 > **einspeisungsbasierten** Überschuss. Rechnet dein Sensor `PV − Hausverbrauch`, steckt bei
@@ -156,9 +161,11 @@ Volle Tabelle: [`docs/fault-codes.md`](docs/fault-codes.md).
 > Akku lädt. Dafür gibt es im PV-Schritt optional:
 > - **Akku-Leistungssensor** (+ Vorzeichen): Regelung auf `Überschuss − Akku-Ladung`. Nicht
 >   setzen, wenn der Sensor schon die Netzeinspeisung ist. Unlesbar → Überschuss gilt als 0.
-> - **Akku-Ladestand-Sensor + Grenze (%)**: ab dieser Grenze zählt die Akku-Ladung wieder.
+> - **Akku-Ladestand-Sensor + Grenze (%)**: ab dieser Grenze zählt die Akku-Ladung wieder, bis
+>   der Ladestand 5 Punkte darunter fällt.
 > - **Vorrang-Sperre** (binary_sensor/input_boolean/switch): `an` → kein Anheben, kein
->   Heizstab, nur der Morgen-Start auf Normal in ECO (z. B. Auto wartet auf PV).
+>   Heizstab, nur der Morgen-Start auf Normal in ECO bzw. beim Tagesziel der Start zur Frist
+>   (z. B. Auto wartet auf PV).
 >
 > Eine **ladende Wallbox** hinter dem Netzzähler ist schon im Hausverbrauch enthalten und
 > braucht keine Option. Der Status-Sensor `PV-Regelung Status` zeigt den Vorrang direkt
@@ -187,12 +194,13 @@ Statt eines Bool-Hakens gibt es ein **Dropdown „PV-Modus"** (Setup-Schritt 3 o
 | Modus | Wer entscheidet | Was die Integration tut |
 |---|---|---|
 | **Aus** | niemand (nur Geräte-ECO/manuell) | nichts; nur die rohen Entitäten + 38-°C-Guard |
-| **Coordinator** | die Integration | regelt selbst nach Überschuss + Morgen-Start |
+| **Coordinator** | die Integration | regelt selbst nach Überschuss + Morgen-Start bzw. Tagesziel |
 | **Executor** | externes HEMS (z. B. evcc) | regelt nicht selbst; stellt das Programm-Select bereit, das HEMS triggert es |
 
 Die **Stell-Entitäten** (`number.haier_hwhp_set_temp`, `select.haier_hwhp_mode`,
 Boost-Switch) bleiben in jedem Modus beschreibbar. Der **38-°C-Guard** ist ein eigener,
-separater Haken und bleibt als lokales WW-Sicherheitsnetz aktiv.
+separater Haken (Notheizung) und bleibt als lokales WW-Sicherheitsnetz aktiv. Schwelle
+(Vorgabe 38 °C) und Fühler sind einstellbar.
 
 ### Coordinator (Integration regelt selbst)
 Nach **rohem** Überschuss, in **zwei aufeinander abgestimmten Schichten** — bewusst so
@@ -206,6 +214,20 @@ gebaut, dass die Wärmepumpe nicht **taktet** (kurze Nachmittags-Kaltstarts) und
   Morgen-Start ist der garantierte Tagesstart, keine Überschuss-Reaktion (sonst käme an
   trüben Tagen die volle Ladung aus dem Netz). Die Anhebung auf Erhöht folgt bei
   Überschuss über den Piggyback-Zweig unten — ohne neues Startkontingent.
+- **Tagesziel mit Frist (ab v2.3.0, optional, Vorgabe aus):** Einmal am Tag soll der
+  Speicher die **Normal-Zieltemperatur** erreichen; bis dahin geht Warmwasser **vor Akku**.
+  - Startet das Gerät im ECO-Programm von selbst und erreicht das Ziel, zählt das – es folgt
+    kein weiterer Start.
+  - Sonst startet die WP bei PV-Überschuss ab `pv_coldstart`, auch während der Akku lädt.
+  - Reicht die Sonne nicht, startet sie rechtzeitig zur Frist (`pv_goal_deadline`, Vorgabe
+    15:00), notfalls mit Netzstrom. Den spätesten Zeitpunkt berechnet sie aus dem fehlenden
+    Temperaturhub und der angenommenen Aufheizrate (`pv_goal_rate`, Vorgabe 2,5 K/h).
+  - Danach gilt wieder die normale Regelung mit Akku-Vorrang. Das Tagesziel ersetzt den
+    Morgen-Start; dessen Uhrzeit bleibt der Tagesbeginn. Wer den Sollwert von Hand ändert,
+    setzt die Starts bis zum nächsten Tag aus.
+- **Kein Abbruch unter Normal (ab v2.3.0):** Ein laufender Erhöht-Zyklus wird erst auf Normal
+  zurückgestellt, wenn das Wasser die Normal-Zieltemperatur erreicht hat. Vorher stoppte das
+  Umschalten den Verdichter mitten in der Grundladung.
 - **Tages-Kaltstart:** überschussgetrieben, mit **Mindestdefizit** — Wasser liegt
   mindestens `pv_coldstart_delta` (Default 7 K) unter der Erhöht-Zieltemperatur, der voll
   entprellte Überschuss erreicht `pv_coldstart` (Default 600 W), Anti-Takt-Zeit
@@ -250,18 +272,23 @@ gebaut, dass die Wärmepumpe nicht **taktet** (kurze Nachmittags-Kaltstarts) und
 
 ELEC (nur Heizstab, WP steht) ist **keine PV-Eskalation mehr** — dafür gibt es die
 Notheizung (`emergency.py`), die bei kritisch niedriger Temperatur wahlweise nach AUTO oder
-ELEC eskaliert, unabhängig vom Überschuss.
+ELEC eskaliert, unabhängig vom Überschuss. Auslöser ist die Wassertemperatur (Mittelwert aus
+oben und unten) oder seit v2.3.0 wahlweise **Tank oben** (`emergency_sensor`). Bei 38 °C Mittel
+hat der Speicher oben oft noch 43–44 °C; mit „Tank oben“ und 40 °C wartet die Notheizung länger.
+Beendet wird sie in beiden Fällen erst, wenn die Wassertemperatur wieder hoch genug ist.
 
 Den aktuellen Zustand zeigt der Diagnose-Sensor **„PV-Regelung Status"**
-(`sensor.haier_hwhp_pv_status`: Aus / Normal / Erhöht / Boost, dazu Manueller Eingriff und
-„Laufender Zyklus gehalten", mit Überschuss/Sollwert/WP/Heizstab als Attributen); das
+(`sensor.haier_hwhp_pv_status`: Aus / Normal / Erhöht / Boost, Tagesziel offen/heizt, dazu Manueller Eingriff und
+„Laufender Zyklus gehalten", mit Überschuss/Sollwert/WP/Heizstab als Attributen,
+beim Tagesziel dazu `goal_reached`, `goal_latest_start` und `goal_reason` = `device`/`pv`/`deadline`); das
 mitgelieferte Dashboard hat dafür eine eigene **PV-Sektion** (Status-Kachel +
 Logbuch-Verlauf).
 
 Alle Schwellen, Zieltemperaturen und Zeiten sind im „Konfigurieren"-Dialog editierbar. Die
 **Zieltemperaturen, Überschuss-Schwellen und Tagesplan-Kennzahlen** (Kaltstart-Schwelle/
--Defizit, Tageskontingent, Mindestlaufzeit) stehen zusätzlich als eigene Entitäten direkt
+-Defizit, Tageskontingent, Mindestlaufzeit, Tagesziel) stehen zusätzlich als eigene Entitäten direkt
 auf der Geräteseite (`number.haier_hwhp_pv_*`, `switch.haier_hwhp_pv_boost_only_negative_price`,
+`switch.haier_hwhp_pv_goal_enabled`, `time.haier_hwhp_pv_goal_deadline`,
 Kategorie *Konfiguration*) — dieselbe Quelle, nur bequemer erreichbar; ein Ändern dort löst
 **keinen** Reload aus und unterbricht damit
 auch keinen laufenden Zyklus.
@@ -396,7 +423,8 @@ control (setpoint, mode AUTO/ECO/ELEC/VAC, switches), a combined **current sourc
 display with dynamic icon, temperature/energy sensors, **fault code with plain text**,
 calculated **COP/JAZ** with selectable sources, Modbus link diagnostics, a **device
 clock drift** sensor (the device clock is read-only via Modbus), built-in
-**PV surplus control**, and an **editable storage dashboard** (can be switched off via the
+**PV surplus control** with an optional **daily hot-water goal** (since v2.3.0), emergency
+reheat and legionella protection, and an **editable storage dashboard** (can be switched off via the
 option “Create dashboard automatically”; if Home Assistant does not allow a storage
 dashboard, a non-editable YAML fallback is used and the reason is logged as a warning).
 
@@ -432,7 +460,8 @@ exposes **code + description** attributes. Full table:
 > **Prerequisite – external power (W) metering:** the Modbus interface only exposes
 > cumulative **kWh** registers, **not instantaneous power**. The Coordinator mode therefore
 > needs an external **watt** sensor: the **PV-surplus sensor** (`sensor.pv_uberschuss_watt`,
-> raw, clips at 0). Without it the Coordinator stays inactive.
+> raw, clips at 0). Without it the Coordinator stays inactive; if
+> the sensor is only temporarily unavailable, an active daily goal still starts for the deadline.
 
 > **Battery, car & priority (since v1.20.0):** control expects a **feed-in based** surplus.
 > If your sensor computes `PV − house consumption`, hybrid inverters (Fronius, SMA, Huawei …)
@@ -441,9 +470,11 @@ exposes **code + description** attributes. Full table:
 > optionally:
 > - **Battery power sensor** (+ sign): control on `surplus − battery charging`. Don't set it
 >   if your sensor already is the grid feed-in. Unreadable → surplus counts as 0.
-> - **Battery SoC sensor + limit (%)**: from that limit on, battery charging counts again.
+> - **Battery SoC sensor + limit (%)**: from that limit on, battery charging counts again, until
+>   the SoC drops 5 points below it.
 > - **Priority lock** (binary_sensor/input_boolean/switch): `on` → no raise, no heater, only
->   the morning start to normal in ECO (e.g. car waiting for PV).
+>   the morning start to normal in ECO or, with the daily goal, the deadline start (e.g. car
+>   waiting for PV).
 >
 > A **charging wallbox** behind the grid meter is already part of house consumption and
 > needs no option. The `PV control status` sensor shows the priority directly as its state
@@ -472,12 +503,12 @@ Only **one** brain ever regulates — no double controller:
 | Mode | Who decides | What the integration does |
 |---|---|---|
 | **Off** | nobody (device ECO/manual) | nothing; only the raw entities + 38 °C guard |
-| **Coordinator** | the integration | regulates from surplus + a fixed morning start |
+| **Coordinator** | the integration | regulates from surplus + a fixed morning start or the daily goal |
 | **Executor** | external HEMS (e.g. evcc) | does not regulate; provides the program select, the HEMS triggers it |
 
 The **control entities** (`number.haier_hwhp_set_temp`, `select.haier_hwhp_mode`, boost
-switch) stay writable in every mode. The **38 °C guard** is a separate option and stays
-active as a local hot-water safety net.
+switch) stay writable in every mode. The **38 °C guard** (emergency reheat) is a separate option and
+stays active as a local hot-water safety net; threshold (default 38 °C) and sensor are configurable.
 
 **Coordinator** regulates from the surplus in **two coordinated layers**, deliberately
 built so the heat pump does not **short-cycle** and so the **compressor always takes
@@ -490,6 +521,20 @@ precedence over the electric heater**:
   guaranteed daily start, not a surplus reaction (otherwise a cloudy day would pull the
   full charge from the grid). The rise to elevated follows on surplus via the piggyback
   branch below — without spending a start allowance.
+- **Daily goal with deadline (since v2.3.0, optional, off by default):** once a day the tank
+  should reach the **normal target**; until then hot water takes priority **over the battery**.
+  - If the device starts by itself in its ECO program and reaches the goal, that counts — no
+    further start follows.
+  - Otherwise the pump starts on PV surplus from `pv_coldstart`, even while the battery charges.
+  - Without enough sun it starts in time for the deadline (`pv_goal_deadline`, default 15:00),
+    if necessary with grid power. The latest start is derived from the missing temperature rise
+    and the assumed heat-up rate (`pv_goal_rate`, default 2.5 K/h).
+  - Afterwards the regular control with battery priority applies. The goal replaces the morning
+    start, whose time remains the beginning of the day. Changing the setpoint by hand suspends
+    these starts until the next day.
+- **No abort below normal (since v2.3.0):** a running elevated cycle only returns to normal once
+  the water has reached the normal target. Switching earlier stopped the compressor in the
+  middle of the base charge.
 - **Daily cold start:** surplus-driven, with a **minimum deficit** — the water sits at
   least `pv_coldstart_delta` (default 7 K) below the elevated target, the fully debounced
   surplus reaches `pv_coldstart` (default 600 W), the anti-cycling time (`pv_min_off`) is
@@ -533,16 +578,21 @@ precedence over the electric heater**:
 
 ELEC (heater only, pump off) is **no longer part of the PV escalation** — that's now the
 emergency reheat (`emergency.py`), which escalates to AUTO or ELEC on critically low
-temperature, independent of surplus.
+temperature, independent of surplus. It triggers on the water temperature (average of top and
+bottom) or, since v2.3.0, optionally on **tank top** (`emergency_sensor`): at an average of 38 °C
+the top is often still at 43–44 °C, so “tank top” with 40 °C waits longer. Either way it ends only
+once the water temperature has recovered.
 
 The diagnostic sensor **“PV control status”** (`sensor.haier_hwhp_pv_status`) shows the
-live state (off / base / normal / boost, plus manual override and “active cycle held”,
-with surplus/setpoint/pump/heater attributes); the bundled dashboard has a dedicated PV
+live state (off / base / normal / boost, daily goal open/heating, plus manual override and “active cycle held”,
+with surplus/setpoint/pump/heater attributes, and for the daily goal `goal_reached`,
+`goal_latest_start`, `goal_reason` = `device`/`pv`/`deadline`); the bundled dashboard has a dedicated PV
 section for it. All thresholds, target temps and timings are editable in the Configure
 dialog; the **target temperatures, surplus thresholds and daily-plan figures**
-(cold-start threshold/deficit, daily start allowance, minimum run time) are additionally
+(cold-start threshold/deficit, daily start allowance, minimum run time, daily goal) are additionally
 exposed as entities on the device page (`number.haier_hwhp_pv_*`,
-`switch.haier_hwhp_pv_boost_only_negative_price`, *config* category) — same single
+`switch.haier_hwhp_pv_boost_only_negative_price`, `switch.haier_hwhp_pv_goal_enabled`,
+`time.haier_hwhp_pv_goal_deadline`, *config* category) — same single
 source of truth, just easier to reach, and changing them there triggers **no** reload,
 so a running cycle is not disturbed.
 

@@ -22,12 +22,14 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from .const import (
     BIT_BOOST,
     CONF_EMERGENCY_MODE,
+    CONF_EMERGENCY_SENSOR,
     CONF_PV_ESCALATION,
     CONF_PV_MODE,
     CONF_PV_TEMP_BASE,
     CONF_PV_TEMP_HIGH,
     CONF_PV_TEMP_NORMAL,
     DEFAULT_EMERGENCY_MODE,
+    DEFAULT_EMERGENCY_SENSOR,
     DEFAULT_PV_ESCALATION,
     DEFAULT_PV_TEMP_BASE,
     DEFAULT_PV_TEMP_HIGH,
@@ -35,6 +37,8 @@ from .const import (
     DOMAIN,
     EMERGENCY_MODE_AUTO,
     EMERGENCY_MODE_ELEC,
+    EMERGENCY_SENSOR_TOP,
+    EMERGENCY_SENSOR_WATER,
     MODE_AUTO,
     MODE_ECO,
     MODE_TO_TEXT,
@@ -72,6 +76,9 @@ EMERGENCY_SELECTS: tuple[OptionSelect, ...] = (
     OptionSelect(key=CONF_EMERGENCY_MODE, default=DEFAULT_EMERGENCY_MODE,
                  options=(EMERGENCY_MODE_AUTO, EMERGENCY_MODE_ELEC),
                  icon="mdi:fire-alert"),
+    OptionSelect(key=CONF_EMERGENCY_SENSOR, default=DEFAULT_EMERGENCY_SENSOR,
+                 options=(EMERGENCY_SENSOR_WATER, EMERGENCY_SENSOR_TOP),
+                 icon="mdi:thermometer-lines"),
 )
 
 # PV-Eskalation: nur im Coordinator-Modus relevant (Boost ist dort eine echte Stufe).
