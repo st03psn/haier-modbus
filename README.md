@@ -115,15 +115,14 @@ und liegt erfahrungsgemäß **deutlich zu niedrig** → der Geräte-COP fällt z
 optimistisch aus. **Für eine belastbare JAZ einen externen Stromzähler nutzen.**
 Details: [`docs/register-map.md`](docs/register-map.md).
 
-> **Wärmeregister vermutlich zu hoch (Stand v2.0.0):** Die erzeugte Wärme stammt
-> ohne externen Wärmezähler aus dem Geräteregister. Ein Abgleich mit der
-> physikalisch im Speicher angekommenen Wärme (Volumen × Temperaturanstieg) über
-> 9 Heizzyklen (Oktober/November 2026, ein Gerät HP200M7) ergab, dass das Register
-> **etwa 2- bis 3,7-mal** so viel Wärme meldet (Summe: 61 kWh Register gegenüber
-> ca. 24 kWh berechnet). Der angezeigte COP/JAZ fällt dadurch entsprechend **zu
-> hoch** aus (Register-COP ≈ 5, physikalisch ≈ 2). Die Abschätzung ist grob (nur
-> zwei Temperaturfühler, Nennvolumen, Zapfungen während des Heizens unberücksichtigt);
-> eine Korrektur folgt nach weiteren Messungen.
+> **Wärme ist ein Schätzwert (seit v2.4.0 korrigiert):** Ohne externen Wärmezähler stammt
+> die erzeugte Wärme aus dem Geräteregister. Es misst keine Wärme, sondern zählt an einer
+> HP200M7-F9 rund 2 kWh je Verdichterstunde; im Speicher kommen etwa 1,1–1,3 kWh an. Die
+> Integration rechnet deshalb mit einem **Korrekturfaktor** (Vorgabe 0,6) und **ermittelt ihn
+> im Betrieb selbst**: aus Speicherinhalt und Temperaturanstieg in Läufen ohne Zapfung, ab
+> drei Messungen. Beides ist unter *Energie & COP* einstellbar, der wirksame Wert steht in
+> `sensor.haier_hwhp_heat_factor`. Monats- und Jahreswerte werden auch rückwirkend korrigiert,
+> `Wärmemenge (gesamt)` erst ab dem Update, damit die Langzeitstatistik nicht springt.
 
 ### Kalender-ausgerichtete Fenster
 Die geräteinternen „dieses Jahr"-Register von Strom und Wärme resetten zu
@@ -446,14 +445,14 @@ aux loads), is rounded to whole kWh and reads **far too low**. **Use an external
 electricity meter for a meaningful seasonal performance factor.** See
 [`docs/register-map.md`](docs/register-map.md).
 
-> **Heat register probably too high (as of v2.0.0):** without an external heat meter
-> the produced heat comes from the device register. Compared with the heat that
-> physically reached the tank (volume × temperature rise) over 9 heating cycles
-> (Oct/Nov 2026, one HP200M7), the register reported **about 2 to 3.7 times** as much
-> heat (61 kWh register vs. approx. 24 kWh calculated), so the shown COP/SCOP is
-> correspondingly **too high** (register ≈ 5, physical ≈ 2). The estimate is rough
-> (two sensors only, nominal volume, draws during heating ignored); a correction will
-> follow after further measurements.
+> **Heat is an estimate (corrected since v2.4.0):** without an external heat meter the
+> produced heat comes from the device register. It does not measure heat: on an HP200M7-F9 it
+> counts about 2 kWh per compressor hour, while about 1.1–1.3 kWh reach the tank. The
+> integration therefore applies a **correction factor** (default 0.6) and **determines it
+> during operation**, from tank volume and temperature rise in runs without draws, after three
+> measurements. Both can be set under *Energy & COP*; the effective value is shown in
+> `sensor.haier_hwhp_heat_factor`. Monthly and yearly values are corrected retroactively, the
+> total heat counter only from the update on, so long-term statistics do not jump.
 
 ### Reset energy statistics
 On a one-off spike, the service **`haier_modbus.reset_energy_statistics`** clears the

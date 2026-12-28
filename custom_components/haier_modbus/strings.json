@@ -41,7 +41,7 @@
       },
       "cop": {
         "title": "Haier HWHP – COP & energy",
-        "description": "COP = produced heat / electricity used. Leave a meter empty to use the device's integrated Modbus register; pick an entity to use an external meter. Tip: for an external electricity meter, pick a yearly-resetting counter (utility_meter, cycle: yearly) so the window matches the device's yearly heat total. Changeable later via \"Configure\". **Note:** without an external heat meter the heat comes from the device register; first measurements show values about 2 to 3.7 times too high, so COP/SCOP are correspondingly too high (to be revised).",
+        "description": "COP = produced heat / electricity used. Leave a meter empty to use the device's integrated Modbus register; pick an entity to use an external meter. Tip: for an external electricity meter, pick a yearly-resetting counter (utility_meter, cycle: yearly) so the window matches the device's yearly heat total. Changeable later via \"Configure\". **Note:** without an external heat meter the heat comes from the device register. It counts too much and is therefore converted with a correction factor, so COP/SCOP are estimates.",
         "data": {
           "cop_enabled": "Enable COP calculation",
           "cop_elec_entity": "External electricity meter (kWh) — empty = Modbus register",
@@ -227,15 +227,20 @@
       },
       "energy": {
         "title": "Energy & COP",
-        "description": "COP = heat produced ÷ electricity used. Leave a meter empty = Modbus register; select an entity = external meter. **Note:** without an external heat meter the heat comes from the device register; first measurements show values about 2 to 3.7 times too high, so COP/SCOP are correspondingly too high (to be revised).",
+        "description": "COP = heat produced ÷ electricity used. Leave a meter empty = Modbus register; select an entity = external meter. **Note:** without an external heat meter the heat comes from the device register. It counts too much and is therefore converted with a correction factor, so COP/SCOP are estimates.",
         "data": {
           "cop_enabled": "Enable COP calculation",
           "cop_elec_entity": "External electricity meter (kWh) — empty = Modbus register",
           "cop_heat_entity": "External heat meter (kWh) — empty = Modbus register",
+          "cop_heat_factor_auto": "Determine correction factor during operation",
+          "cop_heat_factor": "Heat register correction factor (×)",
           "energy_scale": "kWh register scaling (x)",
           "cop_ref_date": "COP reference date (empty = auto; day the heat counter was reset)"
         },
-        "data_description": {}
+        "data_description": {
+          "cop_heat_factor_auto": "Measures the factor in runs without hot-water draws, from tank volume and temperature rise. After three measurements it replaces the value below. Not possible for HP160, HP260 and “Haier BWWP” because the tank volume is unknown.",
+          "cop_heat_factor": "Applies until a factor has been determined, and only without an external heat meter. 0.6 was measured on an HP200M7-F9 and is an estimate for other models. 1 = register unchanged."
+        }
       },
       "pv_mode": {
         "title": "PV surplus – mode",
@@ -518,6 +523,9 @@
       },
       "cop_prev_year": {
         "name": "SPF (last year)"
+      },
+      "heat_factor": {
+        "name": "Heat register correction factor"
       },
       "pv_status": {
         "name": "PV control status",

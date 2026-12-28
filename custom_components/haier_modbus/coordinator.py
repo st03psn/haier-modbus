@@ -16,14 +16,21 @@ import homeassistant.util.dt as dt_util
 from .const import (
     CONF_COP_ELEC_ENTITY,
     CONF_COP_HEAT_ENTITY,
+    CONF_COP_HEAT_FACTOR,
+    CONF_COP_HEAT_FACTOR_AUTO,
     CONF_COP_REF_DATE,
     CONF_ENERGY_SCALE,
+    CONF_MODEL,
     CONF_SCAN_INTERVAL,
     CONF_SLAVE,
+    DEFAULT_COP_HEAT_FACTOR,
+    DEFAULT_COP_HEAT_FACTOR_AUTO,
     DEFAULT_ENERGY_SCALE,
+    DEFAULT_MODEL_KEY,
     DEFAULT_SCAN_INTERVAL,
     DEFAULT_SLAVE,
     DOMAIN,
+    MODEL_VOLUME_L,
     READ_COUNT,
     READ_START,
     REG_AMBIENT,
@@ -41,11 +48,16 @@ from .const import (
     REG_RTC_YEAR,
     REG_SET_TEMP,
     REG_STATUS,
+    REG_TANK_BOTTOM,
+    REG_TANK_TOP,
     STATUS_BOILER,
+    STATUS_EHEATER,
+    STATUS_HEATPUMP,
     STATUS_SOLAR,
 )
 from .emergency import EmergencyController
 from .energy import EnergyAccumulator, consumption_since, state_float
+from .heat_factor import HeatFactorLearner, learned_factor
 from .legionella import LegionellaController
 from .modbus_client import (
     connection_settings,
@@ -122,6 +134,8 @@ class HaierModbusCoordinator(DataUpdateCoordinator[dict[int, int]]):
         # 'No response received after 3 retries'-ERROR-Zeile erzeugen.
         self._client = create_client(self.connection, timeout=3, retries=1)
         self.energy = EnergyAccumulator(hass, entry.entry_id)
+        self._heat_learner = HeatFactorLearner()
+        self.heat_factor_learned: float | None = None
         self.pv = PvController(hass)
         self.legionella = LegionellaController(hass)
         self.emergency = EmergencyController(hass)
@@ -335,6 +349,7 @@ class HaierModbusCoordinator(DataUpdateCoordinator[dict[int, int]]):
         if not self.energy.loaded:
             await self.energy.async_load()
 
+        self._update_heat_factor()
         ref_date, ref_sig = self._ref_date(data)
         if not self.energy.needs_seed and self.energy.seed_ref == ref_sig:
             self._seed_done = True
@@ -380,7 +395,7 @@ class HaierModbusCoordinator(DataUpdateCoordinator[dict[int, int]]):
         ye = max(ye, me)
 
         # Gesamt-Werte = „seit Bezugsdatum" (vergleichbar Wärme/Strom).
-        total_heat = yh
+        total_heat = yh * self.energy.heat_factor
         if o.get(CONF_COP_ELEC_ENTITY) and ref_start is not None:
             total_elec = await consumption_since(
                 self.hass, [o.get(CONF_COP_ELEC_ENTITY)], ref_start, now
@@ -414,6 +429,45 @@ class HaierModbusCoordinator(DataUpdateCoordinator[dict[int, int]]):
             return date(now.year, 1, 1)
         return None
 
+    @property
+    def tank_volume(self) -> int | None:
+        """Speicherinhalt (l) laut Modell; None = unbekannt."""
+        model = self.entry.options.get(
+            CONF_MODEL, self.entry.data.get(CONF_MODEL, DEFAULT_MODEL_KEY)
+        )
+        return MODEL_VOLUME_L.get(model)
+
+    def _update_heat_factor(self) -> None:
+        """Gültigen Korrekturfaktor bestimmen: ermittelt, sonst eingestellt (#27)."""
+        o = self.entry.options
+        self.heat_factor_learned = learned_factor(
+            self.energy.factor_samples(), self.tank_volume
+        )
+        factor = o.get(CONF_COP_HEAT_FACTOR, DEFAULT_COP_HEAT_FACTOR)
+        if self.heat_factor_learned is not None and o.get(
+            CONF_COP_HEAT_FACTOR_AUTO, DEFAULT_COP_HEAT_FACTOR_AUTO
+        ):
+            factor = self.heat_factor_learned
+        self.energy.register_factor = factor
+        self.energy.heat_from_register = not o.get(CONF_COP_HEAT_ENTITY)
+
+    def _learn_heat_factor(self, data: dict[int, int], scale: float) -> None:
+        status = data.get(REG_STATUS) or 0
+        raw = data.get(REG_HEAT_YEAR)
+        sample = self._heat_learner.update(
+            dt_util.now(),
+            running=bool(status & STATUS_HEATPUMP),
+            # Solar/Kessel liefern Wärme, die nicht aus der WP kommt – wie der Heizstab.
+            heater=bool(status & (STATUS_EHEATER | STATUS_SOLAR | STATUS_BOILER)),
+            top=data.get(REG_TANK_TOP),
+            bottom=data.get(REG_TANK_BOTTOM),
+            register_kwh=raw * scale if raw is not None else None,
+            volume_l=self.tank_volume,
+        )
+        if sample is not None:
+            self.energy.add_factor_sample(sample)
+            _LOGGER.info("Wärmeregister: Faktor gemessen %s", sample)
+
     async def _accumulate_energy(self, data: dict[int, int]) -> None:
         """Wärme/Strom (quellabhängig) in kalender-ausgerichtete Eimer zählen."""
         if not self.energy.loaded:
@@ -435,6 +489,8 @@ class HaierModbusCoordinator(DataUpdateCoordinator[dict[int, int]]):
             heater = data.get(REG_HEATER_ELEC_YEAR)
             elec = ((hp or 0) + (heater or 0)) * scale if (hp is not None or heater is not None) else None
 
+        self._learn_heat_factor(data, scale)
+        self._update_heat_factor()
         self.energy.update(heat, elec)
 
         now = dt_util.now()
