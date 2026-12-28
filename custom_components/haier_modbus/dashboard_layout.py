@@ -88,11 +88,12 @@ _TEXT: dict[str, dict[str, str]] = {
 # ``mi(entity_id)``: Attribute, die bei Tipp das HA-Detailfenster (mit Verlauf) der
 # Entität öffnen. Das Ereignis wird gestoppt, damit nicht zusätzlich die Tipp-Aktion der
 # ganzen Karte (Warmwasserbereiter) auslöst. Leere ID (Entität fehlt) -> keine Aktion.
+# ``arguments[0]`` statt ``event``: Chrome/Edge nennen den Parameter in SVG-Elementen ``evt``.
 _JS_MI = (
-    "const mi = (id) => id ? ` onpointerdown=\"event.stopPropagation();\" onmousedown=\"event.stopPropagation();\" "
-    "ontouchstart=\"event.stopPropagation();\" onpointerup=\"event.stopPropagation();\" "
-    "onmouseup=\"event.stopPropagation();\" ontouchend=\"event.stopPropagation();\" "
-    "onclick=\"event.stopPropagation();this.dispatchEvent(new CustomEvent('hass-more-info',"
+    "const mi = (id) => id ? ` onpointerdown=\"arguments[0].stopPropagation();\" onmousedown=\"arguments[0].stopPropagation();\" "
+    "ontouchstart=\"arguments[0].stopPropagation();\" onpointerup=\"arguments[0].stopPropagation();\" "
+    "onmouseup=\"arguments[0].stopPropagation();\" ontouchend=\"arguments[0].stopPropagation();\" "
+    "onclick=\"arguments[0].stopPropagation();this.dispatchEvent(new CustomEvent('hass-more-info',"
     "{bubbles:true,composed:true,detail:{entityId:'${id}'}}))\"` : ''; "
 )
 
@@ -425,7 +426,8 @@ _JS_KPI = (
 # werden in Python gesetzt, damit beide Grafiken denselben Zeichencode teilen.
 _JS_BARS_TAIL = (
     "if (ks.length < {MIN}) return ''; "
-    "const max = Math.max(5, Math.ceil(Math.max(...ks.map((k) => d[k])))); "
+    # Skala bis 4 (#27: korrigierte Werte liegen bei 2–3), höhere Werte erweitern sie.
+    "const max = Math.max(4, Math.ceil(Math.max(...ks.map((k) => d[k])))); "
     "const W = 300, H = 130, L = 18, B = 20, T = 18; const cw = (W - L - 4) / ks.length; "
     "const bw = Math.min({BW}, cw * 0.55); let g = ''; "
     "for (let i = 0; i <= max; i++) { const yy = H - B - (H - B - T) * i / max; "

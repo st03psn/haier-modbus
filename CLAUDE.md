@@ -131,7 +131,8 @@ Diese Punkte haben in der Vergangenheit reale Fehler verursacht:
   Layout-Meta gespeichert; ändert sie sich, bekommt ein angepasstes Dashboard den
   Reparatur-Hinweis `dashboard_variant_update`.
 - Tipp→Verlauf (`_JS_MI`) stoppt Pointer-/Maus-/Touch-Ereignisse, damit die Karten-Aktion
-  nicht zusätzlich auslöst – in HA bestätigt (v2.1.2).
+  nicht zusätzlich auslöst. In Inline-Handlern `arguments[0]` statt `event` verwenden: In
+  SVG-Elementen heißt der Parameter in Chrome/Edge `evt`, `event` ist dort undefined (v2.4.1).
 - Prüfen ohne HA: `build_layout` per `importlib` laden, die custom_fields in Node mit
   gestubbten `states` ausführen und mit dem vorinstallierten Chromium rendern.
 
