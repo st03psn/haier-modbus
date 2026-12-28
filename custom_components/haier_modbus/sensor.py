@@ -108,6 +108,7 @@ async def async_setup_entry(
     entities.append(HaierCopSensor(coordinator, entry, "month"))
     entities.append(HaierCopSensor(coordinator, entry, "year"))
     entities.append(HaierPrevYearCop(coordinator))
+    entities.append(HaierHeatFactor(coordinator))
     entities.append(HaierLinkStatus(coordinator))
     entities.append(HaierClockDrift(coordinator))
     entities.append(HaierPvStatus(coordinator))
@@ -577,9 +578,12 @@ class HaierCopSensor(HaierModbusEntity, SensorEntity):
         attrs = {
             "heat_source": "external" if o.get(CONF_COP_HEAT_ENTITY) else "modbus",
             "electricity_source": "external" if o.get(CONF_COP_ELEC_ENTITY) else "modbus",
-            "heat_kwh": e.value(f"{self._period}_heat"),
+            "heat_kwh": e.heat(self._period),
             "electricity_kwh": e.value(f"{self._period}_elec"),
         }
+        if e.heat_from_register:
+            attrs["heat_kwh_register"] = e.value(f"{self._period}_heat")
+            attrs["heat_factor"] = e.heat_factor
         if self._period == "year":
             # Abgeschlossene Jahre für den Jahr-zu-Jahr-Vergleich (z. B. ApexCharts).
             attrs["jaz_per_year"] = e.history()
@@ -619,3 +623,35 @@ class HaierPrevYearCop(HaierModbusEntity, SensorEntity):
     @property
     def extra_state_attributes(self):
         return {"jaz_per_year": self.coordinator.energy.history()}
+
+
+class HaierHeatFactor(HaierModbusEntity, SensorEntity):
+    """Wirksamer Korrekturfaktor des Wärmeregisters samt Messungen (#27)."""
+
+    _attr_translation_key = "heat_factor"
+    _attr_icon = "mdi:tune-variant"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 2
+
+    def __init__(self, coordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{coordinator.entry.entry_id}_heat_factor"
+
+    @property
+    def native_value(self):
+        energy = self.coordinator.energy
+        return energy.register_factor if energy.heat_from_register else None
+
+    @property
+    def extra_state_attributes(self):
+        learned = self.coordinator.heat_factor_learned
+        samples = self.coordinator.energy.factor_samples()
+        return {
+            "learned": learned,
+            "source": "learned"
+            if learned is not None and self.native_value == learned
+            else "option",
+            "sample_count": len(samples),
+            "samples": samples[-5:],
+        }

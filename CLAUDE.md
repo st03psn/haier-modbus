@@ -17,14 +17,15 @@ custom_components/haier_modbus/
   pv.py            PV-Überschuss-Regelung (nur Coordinator-Modus) – 2 Schichten
   emergency.py     Notfall-Nachheizung ECO→AUTO bei kritischer Wassertemperatur
   legionella.py    Legionellen-Watchdog (periodische thermische Desinfektion)
-  energy.py        Energie-Akkumulator + COP/JAZ
+  energy.py        Energie-Akkumulator + COP/JAZ (Registerwärme roh gespeichert, Korrektur beim Auslesen)
+  heat_factor.py   Korrekturfaktor des Wärmeregisters, im Betrieb ermittelt (#27; ohne HA-Abhängigkeit)
   config_flow.py   Setup-Assistent + Options-Flow (alles über die UI)
   number/sensor/select/switch/binary_sensor/water_heater.py   Entitäten
   dashboard.py     Registrierung des mitgelieferten Storage-Dashboards + Dienst rebuild_dashboard
   dashboard_layout.py  Layout (Platzhalter @E:…@ für Entitäten, §…§ für de/en-Texte);
                        Speicher-Grafik = button-card-JS aus _tank_js/coil_markup, Tipp→Verlauf via _JS_MI
   const.py         Register-Karte, Options-Keys, Defaults
-tests/               Simulation von pv.py/emergency.py ohne HA
+tests/               Simulation von pv.py/emergency.py und Wärmekorrektur ohne HA
 docs/
   register-map.md     Modbus-Register (Quelle: Hersteller-PDF im selben Ordner)
   geraete-grenzen.md  Temperatur-/Leistungsgrenzen des Geräts – VOR Regelungsarbeit lesen

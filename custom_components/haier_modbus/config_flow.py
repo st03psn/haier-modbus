@@ -32,6 +32,8 @@ from .const import (
     CONF_COP_ELEC_ENTITY,
     CONF_COP_ENABLED,
     CONF_COP_HEAT_ENTITY,
+    CONF_COP_HEAT_FACTOR,
+    CONF_COP_HEAT_FACTOR_AUTO,
     CONF_COP_REF_DATE,
     CONF_DASHBOARD_ENABLED,
     CONF_DASHBOARD_IMAGE,
@@ -100,6 +102,8 @@ from .const import (
     DEFAULT_EMERGENCY_CRITICAL,
     DEFAULT_EMERGENCY_MODE,
     DEFAULT_EMERGENCY_RECOVER,
+    DEFAULT_COP_HEAT_FACTOR,
+    DEFAULT_COP_HEAT_FACTOR_AUTO,
     DEFAULT_ENERGY_SCALE,
     DEFAULT_LEGIONELLA_BOTTOM,
     DEFAULT_LEGIONELLA_HOLD,
@@ -287,12 +291,19 @@ _STARTS = selector.NumberSelector(
 )
 
 
+_HEAT_FACTOR = selector.NumberSelector(
+    selector.NumberSelectorConfig(
+        min=0.2, max=1.2, step=0.01, mode=selector.NumberSelectorMode.BOX
+    )
+)
+
+
 def _cop_schema(o: dict[str, Any], expert: bool = False) -> vol.Schema:
     """COP-/Energiequellen-Schema.
 
     Die Quelle ergibt sich aus der gewählten Entität: leer = integriertes
     Modbus-Register, gesetzt = externer Zähler. Kein separates Quellen-Dropdown.
-    Register-Skalierung und Bezugsdatum sind Expertenfelder und erscheinen nur
+    Korrekturfaktor, Register-Skalierung und Bezugsdatum sind Expertenfelder und erscheinen nur
     in den Optionen (``expert=True``), nicht in der Ersteinrichtung.
     """
     fields: dict[Any, Any] = {
@@ -301,6 +312,14 @@ def _cop_schema(o: dict[str, Any], expert: bool = False) -> vol.Schema:
         vol.Optional(CONF_COP_HEAT_ENTITY): _ENERGY_ENTITY,
     }
     if expert:
+        fields[vol.Optional(
+            CONF_COP_HEAT_FACTOR_AUTO,
+            default=o.get(CONF_COP_HEAT_FACTOR_AUTO, DEFAULT_COP_HEAT_FACTOR_AUTO),
+        )] = bool
+        fields[vol.Optional(
+            CONF_COP_HEAT_FACTOR,
+            default=o.get(CONF_COP_HEAT_FACTOR, DEFAULT_COP_HEAT_FACTOR),
+        )] = _HEAT_FACTOR
         fields[vol.Optional(CONF_ENERGY_SCALE,
                             default=o.get(CONF_ENERGY_SCALE, DEFAULT_ENERGY_SCALE))] = _SCALE
         fields[vol.Optional(CONF_COP_REF_DATE)] = selector.DateSelector()

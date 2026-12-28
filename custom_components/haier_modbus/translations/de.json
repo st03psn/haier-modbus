@@ -41,7 +41,7 @@
       },
       "cop": {
         "title": "Haier BWWP – COP & Energie",
-        "description": "COP = erzeugte Wärme ÷ eingesetzter Strom. Zähler leer lassen = integriertes Modbus-Register; Entität wählen = externer Zähler. Tipp: Bei externem Stromzähler einen jährlich zurücksetzenden Zähler (utility_meter, cycle: yearly) wählen, damit das Fenster zur Jahres-Wärmemenge passt. Später jederzeit unter „Konfigurieren“ änderbar. **Hinweis:** Ohne externen Wärmemengenzähler stammt die Wärme aus dem Geräteregister; erste Messungen zeigen dort ca. 2- bis 3,7-mal zu hohe Werte, COP/JAZ fallen entsprechend zu hoch aus (wird überarbeitet).",
+        "description": "COP = erzeugte Wärme ÷ eingesetzter Strom. Zähler leer lassen = integriertes Modbus-Register; Entität wählen = externer Zähler. Tipp: Bei externem Stromzähler einen jährlich zurücksetzenden Zähler (utility_meter, cycle: yearly) wählen, damit das Fenster zur Jahres-Wärmemenge passt. Später jederzeit unter „Konfigurieren“ änderbar. **Hinweis:** Ohne externen Wärmemengenzähler stammt die Wärme aus dem Geräteregister. Es zählt zu viel und wird deshalb mit einem Korrekturfaktor umgerechnet; COP/JAZ sind damit Schätzwerte.",
         "data": {
           "cop_enabled": "COP-Berechnung aktiv",
           "cop_elec_entity": "Externer Stromzähler (kWh) — leer = Modbus-Register",
@@ -227,15 +227,20 @@
       },
       "energy": {
         "title": "Energie & COP",
-        "description": "COP = erzeugte Wärme ÷ eingesetzter Strom. Zähler leer lassen = Modbus-Register; Entität wählen = externer Zähler. **Hinweis:** Ohne externen Wärmemengenzähler stammt die Wärme aus dem Geräteregister; erste Messungen zeigen dort ca. 2- bis 3,7-mal zu hohe Werte, COP/JAZ fallen entsprechend zu hoch aus (wird überarbeitet).",
+        "description": "COP = erzeugte Wärme ÷ eingesetzter Strom. Zähler leer lassen = Modbus-Register; Entität wählen = externer Zähler. **Hinweis:** Ohne externen Wärmemengenzähler stammt die Wärme aus dem Geräteregister. Es zählt zu viel und wird deshalb mit einem Korrekturfaktor umgerechnet; COP/JAZ sind damit Schätzwerte.",
         "data": {
           "cop_enabled": "COP-Berechnung aktiv",
           "cop_elec_entity": "Externer Stromzähler (kWh) — leer = Modbus-Register",
           "cop_heat_entity": "Externer Wärmemengenzähler (kWh) — leer = Modbus-Register",
+          "cop_heat_factor_auto": "Korrekturfaktor im Betrieb ermitteln",
+          "cop_heat_factor": "Korrekturfaktor Wärmeregister (×)",
           "energy_scale": "Skalierung der kWh-Register (×)",
           "cop_ref_date": "COP-Bezugsdatum (leer = automatisch; Tag des Wärmezähler-Resets)"
         },
-        "data_description": {}
+        "data_description": {
+          "cop_heat_factor_auto": "Misst den Faktor in Läufen ohne Zapfung aus Speicherinhalt und Temperaturanstieg. Ab drei Messungen ersetzt er den Wert unten. Nicht möglich bei HP160, HP260 und „Haier BWWP“, weil der Speicherinhalt nicht bekannt ist.",
+          "cop_heat_factor": "Gilt, solange kein Faktor ermittelt ist, und nur ohne externen Wärmemengenzähler. 0,6 ist an einer HP200M7-F9 gemessen, für andere Modelle geschätzt. 1 = Register unverändert."
+        }
       },
       "pv_mode": {
         "title": "PV-Überschuss – Modus",
@@ -518,6 +523,9 @@
       },
       "cop_prev_year": {
         "name": "JAZ (Vorjahr)"
+      },
+      "heat_factor": {
+        "name": "Korrekturfaktor Wärmeregister"
       },
       "pv_status": {
         "name": "PV-Regelung Status",

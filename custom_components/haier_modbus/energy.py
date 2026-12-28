@@ -18,6 +18,7 @@ from homeassistant.helpers.storage import Store
 import homeassistant.util.dt as dt_util
 
 from .const import DOMAIN
+from .heat_factor import KEEP_SAMPLES
 
 STORE_VERSION = 1
 # Erhöhen, um bestehende Installationen einmalig neu zu seeden (Logikwechsel).
@@ -81,6 +82,7 @@ def _empty() -> dict:
         "started_at": None,   # ISO-Datum der ersten Akkumulation ("seit …")
         "history": {},
         "history_month": {},
+        "factor_samples": [],
     }
 
 
@@ -137,6 +139,16 @@ class EnergyAccumulator:
         self._store: Store | None = None       # lazy (T2): kein HA-Storage-Stub im Ctor nötig
         self._data: dict | None = None
         self._dirty = False
+        # #27: Wärme aus dem Geräteregister wird ROH gespeichert und erst beim Auslesen
+        # korrigiert – so gilt ein genauerer Faktor auch rückwirkend für Monat und Jahr.
+        # Einzige Ausnahme ist ``total_heat`` (total_increasing), s. ``update``.
+        self.register_factor: float = 1.0
+        self.heat_from_register: bool = False
+
+    @property
+    def heat_factor(self) -> float:
+        """Faktor für die aktuelle Quelle; ein externer Wärmezähler misst echt."""
+        return self.register_factor if self.heat_from_register else 1.0
 
     @property
     def loaded(self) -> bool:
@@ -174,6 +186,7 @@ class EnergyAccumulator:
                     "heat": round(d["month_heat"], 3),
                     "elec": round(d["month_elec"], 3),
                     "cop": round(d["month_heat"] / d["month_elec"], 2),
+                    "register": self.heat_from_register,
                 }
                 for old in sorted(hm)[:-36]:
                     del hm[old]
@@ -187,6 +200,7 @@ class EnergyAccumulator:
                     "heat": round(d["year_heat"], 3),
                     "elec": round(d["year_elec"], 3),
                     "cop": round(d["year_heat"] / d["year_elec"], 2),
+                    "register": self.heat_from_register,
                 }
             d["year_key"] = ykey
             d["year_heat"] = 0.0
@@ -208,7 +222,9 @@ class EnergyAccumulator:
             d["prev_heat"] = heat
             d["month_heat"] += dh
             d["year_heat"] += dh
-            d["total_heat"] += dh
+            # Nur der Zuwachs wird korrigiert: den Stand selbst umzurechnen sähe für den
+            # Recorder wie ein Zähler-Reset aus.
+            d["total_heat"] += dh * self.heat_factor
         if elec is not None:
             de = _delta(d["prev_elec"], elec)
             d["prev_elec"] = elec
@@ -288,7 +304,7 @@ class EnergyAccumulator:
 
     def cop(self, period: str) -> float | None:
         """period: 'month' | 'year' (JAZ). None bei unplausiblen Werten."""
-        h = self._g(f"{period}_heat")
+        h = self._g(f"{period}_heat") * self.heat_factor
         e = self._g(f"{period}_elec")
         if not h or not e:
             return None
@@ -298,17 +314,45 @@ class EnergyAccumulator:
             return None
         return round(ratio, 2)
 
+    def heat(self, period: str) -> float:
+        """Erzeugte Wärme (kWh) in 'month' | 'year', korrigiert."""
+        return round(self._g(f"{period}_heat") * self.heat_factor, 3)
+
+    def add_factor_sample(self, sample: dict) -> None:
+        if self._data is None:
+            return
+        samples = [*self.factor_samples(), sample]
+        self._data["factor_samples"] = samples[-KEEP_SAMPLES:]
+        self._dirty = True
+
+    def factor_samples(self) -> list[dict]:
+        return list((self._data or {}).get("factor_samples") or [])
+
+    def _corrected(self, archive: dict) -> dict:
+        """Archivierte Perioden mit korrigierter Wärme.
+
+        Einträge vor v2.4.0 tragen keine Herkunft – für sie gilt die aktuelle Quelle.
+        """
+        out = {}
+        for key, rec in archive.items():
+            rec = dict(rec)
+            if rec.pop("register", self.heat_from_register) and rec.get("elec"):
+                rec["heat"] = round(rec["heat"] * self.register_factor, 3)
+                rec["cop"] = round(rec["heat"] / rec["elec"], 2)
+            out[key] = rec
+        return out
+
     def history(self) -> dict:
         """Abgeschlossene Jahre: {'2026': {'heat','elec','cop'}, ...}."""
-        return dict((self._data or {}).get("history", {}))
+        return self._corrected((self._data or {}).get("history", {}))
 
     def month_history(self) -> dict:
         """Abgeschlossene Monate: {'2026-06': {'heat','elec','cop'}, ...}."""
-        return dict((self._data or {}).get("history_month", {}))
+        return self._corrected((self._data or {}).get("history_month", {}))
 
     def previous_year_cop(self) -> float | None:
         """JAZ des zuletzt abgeschlossenen Jahres."""
-        hist = (self._data or {}).get("history", {})
+        hist = self.history()
         if not hist:
             return None
         return hist[max(hist)].get("cop")  # max key = jüngstes Jahr (YYYY)

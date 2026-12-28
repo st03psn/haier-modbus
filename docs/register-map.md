@@ -87,14 +87,35 @@ gemäß **deutlich (teils um ein Vielfaches) zu niedrig**. Der Geräte-COP fäll
 dadurch zu optimistisch aus. **Für eine belastbare JAZ den externen Stromzähler
 nutzen**, den Geräte-Zähler nur als groben Anhaltspunkt.
 
-Die offene Frage ist also Existenz *und* Qualität:
+### Reg 90 misst keine Wärme (#27, Messung Dez. 2026)
 
-1. **Realität:** Schwankt Register 90 über Tage *unabhängig* vom Strom (z. B. COP
-   sinkt bei Kälte)? Dann echte Kalorimetrie. Ist es stur Strom × Konstante, ist
-   der „COP" zirkulär – dann externe Wärmequelle nutzen.
-2. **Skalierung:** 16-bit (max 65535). Jahreswert gegen bekannte Referenz prüfen
+An einer HP200M7-F9 zählt Reg 90 **rund 2 kWh je Verdichterstunde**, unabhängig von der
+Speichertemperatur (19.–28.12.: 54 kWh in 27,4 h = 1,97 kW). Die Sprünge kommen meist genau
+alle 30 min. Zwei unabhängige Vergleiche:
+
+| Methode | Heizleistung | Register zu hoch um | Faktor |
+|---|---|---|---|
+| Lauf ohne Zapfung (Wasserzähler steht), 50→65 °C: 194 l × ΔT + Verlust | ≈ 1,15 kW | 1,7–1,8× | ≈ 0,57 |
+| Bilanz 20.11.–27.12.: Zapfmenge × ΔT + Speicherverlust | ≈ 1,2–1,4 kW | 1,4–1,6× | 0,61–0,70 |
+| Datenblatt: Aufheizzeit 10→55 °C in 7,8 h | ≈ 1,3 kW | 1,5× | ≈ 0,65 |
+
+Daraus die Vorgabe **0,6** (± 0,05). Die Bilanz nimmt 10–15 °C Kaltwasser und 1,5 W/K
+Speicherverlust an. Die frühere Schätzung „2- bis 3,7-mal zu hoch“ stammte allein aus dem
+Temperaturanstieg je Zyklus und übersah Zapfungen und Verluste während des Heizens.
+
+Selbstermittlung (`heat_factor.py`): nur Läufe ohne Heizstab, Solar oder Kessel, in denen
+beide Fühler höchstens 2 K auseinanderliegen und nie fallen. Eine kleine, unbemerkte Zapfung
+drückt den Wert nach unten, deshalb zählt der nach Temperaturhub gewichtete Median. In zehn
+Tagen kamen sieben Messungen zustande (0,45–0,63, Ergebnis ≈ 0,55).
+
+**Offen:** ob das Register die Wärme des Heizstabs mitzählt, und welche Leistung andere
+Modelle ansetzen.
+
+### Weitere Punkte vor der Nutzung
+
+1. **Skalierung:** 16-bit (max 65535). Jahreswert gegen bekannte Referenz prüfen
    (z. B. Shelly-Strom) → `energy_scale` (×1 oder ×0.1) im Options-Dialog setzen.
-3. **Jahres-Reset:** Wann springt „dieses Jahr" auf 0 (geräteinterne RTC)? Für
+2. **Jahres-Reset:** Wann springt „dieses Jahr" auf 0 (geräteinterne RTC)? Für
    externe Stromquelle einen jährlich zurücksetzenden utility_meter wählen, damit
    die Fenster zueinander passen.
 

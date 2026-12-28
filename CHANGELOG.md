@@ -5,6 +5,24 @@ Nennenswerte Änderungen dieser Integration. Format lose nach
 1. Stelle**, **Feature = 2. Stelle**, **Bugfix/Verfeinerung = 3. Stelle**. Vollständige Notizen auch in den
 [GitHub-Releases](https://github.com/st03psn/haier-modbus/releases).
 
+## [2.4.0] - 2026-12-28
+
+**COP und JAZ realistischer: Wärmeregister wird korrigiert (#27).**
+
+Ohne externen Wärmemengenzähler fielen COP und JAZ zu hoch aus. Das Geräteregister misst keine
+Wärme, es zählt rund 2 kWh je Verdichterstunde; tatsächlich sind es etwa 1,1–1,3 kWh.
+- **Korrekturfaktor**, Vorgabe 0,6. **Angezeigte COP- und JAZ-Werte sinken dadurch deutlich**,
+  auch für vergangene Monate und Jahre. Am Betrieb der Wärmepumpe ändert sich nichts.
+- **Selbstermittlung im Betrieb** (Vorgabe an): In Läufen ohne Zapfung misst die Integration
+  den Faktor aus Speicherinhalt und Temperaturanstieg und nutzt ihn ab drei Messungen. Nicht
+  bei HP160, HP260 und „Haier BWWP“, dort ist der Speicherinhalt nicht bekannt.
+- **Neuer Diagnose-Sensor** „Korrekturfaktor Wärmeregister“ mit den letzten Messungen.
+- `Wärmemenge (gesamt)` zählt erst ab dem Update korrigiert, damit die Langzeitstatistik nicht
+  springt. `Wärmemenge (akt. Jahr)` zeigt weiter den Rohwert des Geräts.
+- Mit externem Wärmemengenzähler ändert sich nichts.
+- Das Dashboard nennt den Faktor statt der bisherigen Warnung. Angepasste Dashboards bekommen
+  den üblichen Hinweis unter Reparaturen.
+
 ## [2.3.1] - 2026-12-28
 
 **Akku-Vorrang nur noch bei PV-Ladung und nur über der Normal-Zieltemperatur.**

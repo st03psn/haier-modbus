@@ -46,6 +46,9 @@ CONF_COP_HEAT_ENTITY: Final = "cop_heat_entity"   # externer Wärmemengenzähler
 CONF_COP_ELEC_SOURCE: Final = "cop_elec_source"   # alt: "modbus" | "external"
 CONF_COP_HEAT_SOURCE: Final = "cop_heat_source"   # alt: "modbus" | "external"
 CONF_ENERGY_SCALE: Final = "energy_scale"         # kWh-Register-Skalierung (1.0 / 0.1 / ...)
+# #27: Das Wärmeregister zählt ≈ 2 kWh je Verdichterstunde statt der echten Wärme.
+CONF_COP_HEAT_FACTOR: Final = "cop_heat_factor"            # fester Korrekturfaktor
+CONF_COP_HEAT_FACTOR_AUTO: Final = "cop_heat_factor_auto"  # im Betrieb ermitteln
 CONF_COP_REF_DATE: Final = "cop_ref_date"         # Bezugsdatum (Wärmezähler-Reset) für COP seit Datum
 CONF_AMBIENT_OFFSET: Final = "ambient_offset"     # Korrektur-Offset für die Umgebungstemperatur (°C)
 
@@ -55,6 +58,9 @@ SOURCE_MODBUS: Final = "modbus"
 SOURCE_EXTERNAL: Final = "external"
 
 DEFAULT_ENERGY_SCALE: Final = 1.0
+# Gemessen an einer HP200M7-F9 (docs/register-map.md); für andere Modelle geschätzt.
+DEFAULT_COP_HEAT_FACTOR: Final = 0.6
+DEFAULT_COP_HEAT_FACTOR_AUTO: Final = True
 
 # --- PV-Überschuss-Steuerung (optional, in der Integration) -----------------
 # Betriebsmodus (Dropdown, ersetzt den alten Bool-Haken "PV-Überschuss aktiv"):
@@ -265,6 +271,9 @@ DEFAULT_PV_DEBOUNCE: Final = 5
 # Scan-Intervall/``pv_mode``) – dort ist der Reload gerade der Zweck.
 # Siehe ``_async_update_listener`` in __init__.py.
 LIVE_OPTION_KEYS: Final = frozenset({
+    # v2.4.0 (#27): je Poll in ``coordinator._update_heat_factor`` gelesen.
+    CONF_COP_HEAT_FACTOR,
+    CONF_COP_HEAT_FACTOR_AUTO,
     # Nachtrag v1.18.0 (W2): beide werden in ``pv.py`` je Poll frisch gelesen
     # (``state_float(self.hass, o.get(CONF_PV_SENSOR))`` bzw. der Negativpreis-Gate),
     # fehlten hier aber - ein Sensorwechsel im Dialog löste denselben unnötigen
@@ -418,7 +427,7 @@ MODELS_WITH_COIL: Final = frozenset({"hp200m7c_f9", "hp250m7c_f9"})
 # Bekannte Modelle der Haier-BWWP-M7-Familie (gleiche Modbus-Registerkarte), dazu die
 # M8 als „ungetestet“ (Haier-Haustechnik nennt dieselbe Modbus-Anleitung, s. #37).
 # Schlüssel slug-konform (hassfest-Anforderung an Selector-Keys) -> Anzeigename.
-# Tankvolumen wird bewusst nicht erfasst (am Modell erkennbar). "other" = generisch.
+# "other" = generisch.
 MODELS: Final = {
     "hp160m7_f9": "HP160M7-F9",
     "hp200m7_f9": "HP200M7-F9",
@@ -432,6 +441,17 @@ MODELS: Final = {
     "other": "Haier BWWP",
 }
 DEFAULT_MODEL_KEY: Final = "hp200m7_f9"
+# Speicherinhalt in Litern laut Datenblatt (docs/m7-modelle.md; M8: Haier-Katalog 2024/25).
+# Ohne Eintrag (HP160/HP260: kein Datenblatt, "other") gibt es keine Faktor-Ermittlung.
+MODEL_VOLUME_L: Final = {
+    "hp200m7_f9": 194,
+    "hp200m7c_f9": 185,
+    "hp250m7_f9": 250,
+    "hp250m7c_f9": 240,
+    "hp80m8_9": 82,
+    "hp110m8_9": 102,
+    "hp150m8_9": 149,
+}
 
 # --- Block-Read ------------------------------------------------------------
 # Ein Read über Adresse 1..90 (90 Register <= 125 Limit von FC 0x03).
