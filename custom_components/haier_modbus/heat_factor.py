@@ -91,13 +91,14 @@ class HeatFactorLearner:
         volume_l: float | None,
     ) -> dict[str, Any] | None:
         """Messung (dict), sobald ein auswertbarer Abschnitt endet, sonst None."""
-        usable = (
-            running and not heater and volume_l
-            and None not in (top, bottom, register_kwh)
-            and abs(top - bottom) <= MAX_SPREAD_K
-        )
-        if not usable:
+        if (
+            not running or heater or not volume_l
+            or None in (top, bottom, register_kwh)
+        ):
             return self._finish(now, volume_l)
+        if abs(top - bottom) > MAX_SPREAD_K:
+            self._reset()   # Zapfung (oder unten noch kalt): nicht auswertbar
+            return None
 
         gap = self._last_poll and (now - self._last_poll).total_seconds() > MAX_GAP_S
         if self._top is None or gap:
@@ -131,6 +132,8 @@ class HeatFactorLearner:
         if top is None or not volume_l:
             return None
         if min(top.rise, bottom.rise) < MIN_RISE_K or register.rise < MIN_REGISTER_KWH:
+            return None
+        if not register.per_hour:   # Systemuhr zurückgestellt
             return None
         mean_temp = (top.first[1] + top.last[1]) / 2
         stored_kw = volume_l * WATER_KWH_PER_L_K * (top.per_hour + bottom.per_hour) / 2

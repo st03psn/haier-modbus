@@ -135,6 +135,7 @@ class HaierModbusCoordinator(DataUpdateCoordinator[dict[int, int]]):
         self._client = create_client(self.connection, timeout=3, retries=1)
         self.energy = EnergyAccumulator(hass, entry.entry_id)
         self._heat_learner = HeatFactorLearner()
+        self._heat_learn_failed = False
         self.heat_factor_learned: float | None = None
         self.pv = PvController(hass)
         self.legionella = LegionellaController(hass)
@@ -455,7 +456,7 @@ class HaierModbusCoordinator(DataUpdateCoordinator[dict[int, int]]):
         status = data.get(REG_STATUS) or 0
         raw = data.get(REG_HEAT_YEAR)
         sample = self._heat_learner.update(
-            dt_util.now(),
+            dt_util.utcnow(),   # Ortszeit springt bei der Zeitumstellung
             running=bool(status & STATUS_HEATPUMP),
             # Solar/Kessel liefern Wärme, die nicht aus der WP kommt – wie der Heizstab.
             heater=bool(status & (STATUS_EHEATER | STATUS_SOLAR | STATUS_BOILER)),
@@ -489,7 +490,12 @@ class HaierModbusCoordinator(DataUpdateCoordinator[dict[int, int]]):
             heater = data.get(REG_HEATER_ELEC_YEAR)
             elec = ((hp or 0) + (heater or 0)) * scale if (hp is not None or heater is not None) else None
 
-        self._learn_heat_factor(data, scale)
+        try:
+            self._learn_heat_factor(data, scale)
+        except Exception:  # noqa: BLE001 – darf die Regelung im selben Poll nie aufhalten
+            if not self._heat_learn_failed:   # nur einmal, nicht je Poll ins Log
+                self._heat_learn_failed = True
+                _LOGGER.exception("Ermittlung des Wärmefaktors fehlgeschlagen")
         self._update_heat_factor()
         self.energy.update(heat, elec)
 

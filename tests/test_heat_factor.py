@@ -78,6 +78,11 @@ class Learner(unittest.TestCase):
         bottom = [p for p in BOTTOM if p[0] < 170] + [(170, 61), (190, 62), (205, 63)]
         self.assertIsNone(replay(hf.HeatFactorLearner(), bottom=bottom))
 
+    def test_grosse_zapfung_auf_einen_schlag_verworfen(self):
+        # Unten fällt sofort um mehr als die erlaubte Fühler-Differenz.
+        bottom = [p for p in BOTTOM if p[0] < 170] + [(170, 40)]
+        self.assertIsNone(replay(hf.HeatFactorLearner(), bottom=bottom))
+
     def test_kalter_speicher_unten_zaehlt_nicht(self):
         cold = [(m, v - 6) for m, v in BOTTOM]
         self.assertIsNone(replay(hf.HeatFactorLearner(), bottom=cold))
@@ -160,12 +165,14 @@ class Wiring(unittest.TestCase):
     def setUp(self):
         self.now = T0
         energy.dt_util.now = lambda: self.now
+        energy.dt_util.utcnow = lambda: self.now
         self.co = object.__new__(coordinator.HaierModbusCoordinator)
         self.co.hass = MagicMock()
         self.co.entry = MagicMock(options={}, data={C.CONF_MODEL: "hp200m7_f9"})
         self.co.energy = energy.EnergyAccumulator(MagicMock(), "x", MagicMock())
         self.co.energy._data = energy._empty()
         self.co._heat_learner = hf.HeatFactorLearner()
+        self.co._heat_learn_failed = False
         self.co._last_save = datetime(2100, 1, 1)
 
     def run_days(self, days):
@@ -192,6 +199,24 @@ class Wiring(unittest.TestCase):
         self.co.entry.options = {C.CONF_COP_HEAT_FACTOR_AUTO: False, C.CONF_COP_HEAT_FACTOR: 0.7}
         self.run_days(3)
         self.assertEqual(self.co.energy.heat_factor, 0.7)
+
+    def test_fehler_in_der_ermittlung_stoppt_den_poll_nicht(self):
+        # Danach laufen im selben Poll PV-Regelung und Notheizung.
+        self.co._heat_learner = MagicMock()
+        self.co._heat_learner.update.side_effect = ValueError("kaputt")
+        with self.assertLogs(coordinator._LOGGER, "ERROR") as log:
+            self.run_days(1)
+        self.assertEqual(len(log.records), 1)   # nicht je Poll
+        self.assertEqual(self.co.energy.heat_factor, C.DEFAULT_COP_HEAT_FACTOR)
+
+    def test_misst_in_utc(self):
+        # Ortszeit springt bei der Zeitumstellung um eine Stunde.
+        self.co._heat_learner = MagicMock()
+        self.co._heat_learner.update.return_value = None
+        utc = datetime(2027, 3, 28, 1, 0)
+        energy.dt_util.utcnow = lambda: utc
+        self.co._learn_heat_factor({}, 1.0)
+        self.assertEqual(self.co._heat_learner.update.call_args.args[0], utc)
 
     def test_modell_ohne_volumen(self):
         self.co.entry.options = {C.CONF_MODEL: "other"}
