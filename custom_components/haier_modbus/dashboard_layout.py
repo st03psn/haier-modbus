@@ -425,7 +425,8 @@ _JS_KPI = (
 # werden in Python gesetzt, damit beide Grafiken denselben Zeichencode teilen.
 _JS_BARS_TAIL = (
     "if (ks.length < {MIN}) return ''; "
-    "const max = Math.max(5, Math.ceil(Math.max(...ks.map((k) => d[k])))); "
+    # Skala bis 4 (#27: korrigierte Werte liegen bei 2–3), höhere Werte erweitern sie.
+    "const max = Math.max(4, Math.ceil(Math.max(...ks.map((k) => d[k])))); "
     "const W = 300, H = 130, L = 18, B = 20, T = 18; const cw = (W - L - 4) / ks.length; "
     "const bw = Math.min({BW}, cw * 0.55); let g = ''; "
     "for (let i = 0; i <= max; i++) { const yy = H - B - (H - B - T) * i / max; "
