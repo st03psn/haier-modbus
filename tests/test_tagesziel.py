@@ -1,0 +1,385 @@
+"""Simulation der echten Regelung (``pv.py``/``emergency.py``) ohne Home Assistant.
+
+HA-Module sind gestubbt, das Gerät ist ein einfaches Zwei-Zonen-Modell mit dem
+gemessenen Verhalten (Dez. 2026, s. docs/geraete-grenzen.md): ECO startet ab 10 Uhr bei
+oben ≤ Soll − 5 K, AUTO läuft nach 3,5 min an, Zurückschalten auf ECO stoppt den Lauf.
+
+Aufruf: ``python -m unittest discover tests``
+"""
+
+import asyncio
+import importlib
+import importlib.util
+import sys
+import types
+import unittest
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from unittest.mock import MagicMock
+
+SRC = Path(__file__).resolve().parent.parent / "custom_components" / "haier_modbus"
+
+
+class _Stub(types.ModuleType):
+    __path__ = []
+
+    def __getattr__(self, name):
+        if name.startswith("__"):
+            raise AttributeError(name)
+        return MagicMock()
+
+
+class _Finder:
+    def find_spec(self, name, path=None, target=None):
+        if name.split(".")[0] in ("homeassistant", "pymodbus", "voluptuous"):
+            return importlib.util.spec_from_loader(name, self)
+        return None
+
+    def create_module(self, spec):
+        return _Stub(spec.name)
+
+    def exec_module(self, module):
+        pass
+
+
+sys.meta_path.insert(0, _Finder())
+importlib.import_module("homeassistant.util.dt").parse_date = date.fromisoformat
+_pkg = types.ModuleType("haier_sim")
+_pkg.__path__ = [str(SRC)]
+sys.modules["haier_sim"] = _pkg
+pv = importlib.import_module("haier_sim.pv")
+emergency = importlib.import_module("haier_sim.emergency")
+C = importlib.import_module("haier_sim.const")
+
+
+class _State:
+    def __init__(self, value, unit):
+        self.state = str(value)
+        self.attributes = {"unit_of_measurement": unit}
+
+
+class Sim:
+    """Ein Tag (oder mehrere) mit echter Regelung und Gerätemodell, Poll alle 30 s."""
+
+    def __init__(self, top=52.0, bottom=36.0, surplus=0, charge=0, soc=90, start="09:00",
+                 draws=(), eco_start=True, compressor=True, **options):
+        self.opts = {
+            C.CONF_PV_MODE: C.PV_MODE_COORDINATOR,
+            C.CONF_PV_SENSOR: "s", C.CONF_PV_BATTERY_SENSOR: "b",
+            C.CONF_PV_BATTERY_SOC_SENSOR: "soc", C.CONF_PV_BATTERY_SOC_LIMIT: 95,
+            C.CONF_PV_COLDSTART: 350, C.CONF_PV_COLDSTART_DELTA: 5,
+            C.CONF_PV_GOAL_ENABLED: True, C.CONF_EMERGENCY_ENABLED: True,
+            C.CONF_EMERGENCY_RECOVER: 50,
+            C.CONF_EMERGENCY_SENSOR: C.EMERGENCY_SENSOR_TOP, C.CONF_EMERGENCY_CRITICAL: 40,
+        }
+        self.opts.update(options)
+        fn = lambda v: v if callable(v) else (lambda h: v)
+        self.surplus, self.charge, self.soc = fn(surplus), fn(charge), fn(soc)
+        self.top, self.bottom = top, bottom
+        self.draws = [(self._at(t), k) for t, k in draws]
+        self.eco_start, self.compressor = eco_start, compressor
+        self.now = self._at(start)
+        self.on, self._want_since, self.last_mode = False, None, C.MODE_ECO
+        self.reg = {C.REG_SET_TEMP: 50, C.REG_MODE: C.MODE_ECO, C.REG_FUNCTION: 1}
+        self.fail_writes = 0
+        self.runs, self.writes, self.states_seen = [], [], []
+        self.stores = {}
+        self.co = MagicMock()
+        self.co.entry.options = self.opts
+        self.co.entry.entry_id = "x"
+        self.co.legionella.active = False
+        self.co.write_value = self._write
+        self.hass = MagicMock()
+        self.hass.states.get = self._state
+        self.restart()
+
+    @staticmethod
+    def _at(text, day=28):
+        h, m = map(int, text.split(":"))
+        return datetime(2026, 12, day, h, m)
+
+    def _state(self, eid):
+        h = self.now.hour + self.now.minute / 60
+        fn, unit = {"s": (self.surplus, "W"), "b": (self.charge, "W"), "soc": (self.soc, "%")}[eid]
+        value = fn(h)
+        return _State("unavailable" if value is None else value, unit)
+
+    async def _write(self, reg, value):
+        if self.fail_writes:
+            self.fail_writes -= 1
+            return False
+        self.reg[reg] = value
+        self.writes.append((self.now.strftime("%H:%M"), reg, value))
+        return True
+
+    def restart(self):
+        """HA-Neustart: neue Controller, nur der Store bleibt."""
+        stores = self.stores
+
+        class Store:
+            def __init__(self, hass, version, key):
+                self.key = key
+
+            async def async_load(self):
+                return stores.get(self.key)
+
+            async def async_save(self, data):
+                stores[self.key] = dict(data)
+
+        self.pv = pv.PvController(self.hass, Store)
+        self.em = emergency.EmergencyController(self.hass, Store)
+        self.co.pv, self.co.emergency = self.pv, self.em
+
+    @property
+    def water(self):
+        return (self.top + self.bottom) / 2
+
+    def _device(self):
+        """Verdichter: Startbedingung muss 3,5 min anliegen, dann läuft er an."""
+        mode, setp = self.reg[C.REG_MODE], self.reg[C.REG_SET_TEMP]
+        h = self.now.hour
+        if self.on:
+            if (int(self.water) >= setp
+                    or (mode == C.MODE_ECO and self.last_mode == C.MODE_AUTO)):
+                self.on = False
+                self.runs[-1]["end"], self.runs[-1]["water"] = self.now, self.water
+        else:
+            if mode == C.MODE_AUTO:
+                want = int(self.water) <= setp - 2
+            else:
+                want = self.eco_start and 10 <= h < 18 and int(self.top) <= setp - 5
+            if not want or not self.compressor:
+                self._want_since = None
+            elif self._want_since is None:
+                self._want_since = self.now
+            elif (self.now - self._want_since).total_seconds() >= 210:
+                self.on, self._want_since = True, None
+                self.runs.append({"start": self.now, "mode": mode, "end": None, "water": None})
+        self.last_mode = mode
+
+    def _heat(self, minutes):
+        k = 3.0 * minutes / 60 if self.on else -0.1 * minutes / 60
+        if self.on and self.bottom < self.top:
+            self.bottom += 2 * k
+        else:
+            self.top += k
+            self.bottom += k
+        for i, (t, kelvin) in enumerate(self.draws):
+            if self.now >= t:
+                self.top -= 0.4 * kelvin
+                self.bottom -= 1.6 * kelvin
+                del self.draws[i]
+                break
+
+    def run(self, until):
+        end = self._at(until)
+
+        async def go():
+            while self.now < end:
+                self._device()
+                self.reg.update({
+                    C.REG_WATER_TEMP: int(self.water), C.REG_TANK_TOP: int(self.top),
+                    C.REG_TANK_BOTTOM: int(self.bottom),
+                    C.REG_STATUS: C.STATUS_HEATPUMP if self.on else 0,
+                })
+                await self.pv.async_evaluate(self.co, dict(self.reg), self.now)
+                await self.em.async_evaluate(self.co, dict(self.reg))
+                state = self.pv.status["state"]
+                if not self.states_seen or self.states_seen[-1] != state:
+                    self.states_seen.append(state)
+                self._heat(0.5)
+                self.now += timedelta(seconds=30)
+
+        asyncio.run(go())
+        return self
+
+
+class Tagesziel(unittest.TestCase):
+    def assertTime(self, moment, lo, hi):
+        self.assertTrue(lo <= moment.strftime("%H:%M") <= hi, moment)
+
+    def test_01_akku_laedt_pv_start_ohne_abbruch(self):
+        """28.12.: Überschuss steckt im Akku, bricht mittags weg."""
+        pv_w = lambda h: 1000 if 10 <= h < 11 else 0
+        s = Sim(surplus=pv_w, charge=pv_w, soc=88).run("17:00")
+        self.assertEqual(len(s.runs), 1)
+        self.assertTime(s.runs[0]["start"], "10:05", "10:15")
+        self.assertGreaterEqual(s.runs[0]["water"], 50)
+        self.assertEqual((s.reg[C.REG_SET_TEMP], s.reg[C.REG_MODE]), (50, C.MODE_ECO))
+
+    def test_02_selbststart_erfuellt_ziel(self):
+        s = Sim(top=44, bottom=42).run("18:00")
+        self.assertEqual(len(s.runs), 1)
+        self.assertEqual(s.runs[0]["mode"], C.MODE_ECO)
+        self.assertTime(s.runs[0]["start"], "10:00", "10:05")
+        self.assertEqual(s.writes, [])
+        self.assertTrue(s.pv.status["goal_reached"])
+
+    def test_03_oben_warm_unten_kalt_start_zur_frist(self):
+        s = Sim(top=52, bottom=36).run("18:00")
+        self.assertEqual(len(s.runs), 1)
+        self.assertTime(s.runs[0]["start"], "12:15", "12:45")
+        self.assertTime(s.runs[0]["end"], "14:00", "15:10")
+        self.assertGreaterEqual(s.runs[0]["water"], 50)
+        self.assertIn("goal_open", s.states_seen)
+        self.assertIn("goal_heat", s.states_seen)
+
+    def test_04_selbststart_angehoben_pv_faellt_weg(self):
+        s = Sim(top=44, bottom=42, soc=100, surplus=lambda h: 800 if h < 11 else 0).run("17:00")
+        self.assertIn(65, [v for _, r, v in s.writes if r == C.REG_SET_TEMP])
+        self.assertEqual(len(s.runs), 1)
+        self.assertGreaterEqual(s.runs[0]["water"], 50)
+
+    def test_05_nach_ziel_akku_vorrang(self):
+        s = Sim(surplus=1500, charge=1500, soc=88).run("16:00")
+        self.assertLess(s.runs[0]["water"], 51.5)
+
+    def test_06_nach_ziel_voller_akku_weiter(self):
+        s = Sim(surplus=1500, charge=0, soc=100).run("17:30")
+        self.assertGreater(s.water, 60)
+
+    def test_07_neustart_mitten_im_lauf(self):
+        s = Sim().run("13:15")
+        self.assertTrue(s.on)
+        s.restart()
+        s.run("18:00")
+        self.assertEqual(len(s.runs), 1)
+        self.assertTrue(50 <= s.runs[0]["water"] < 51.5, s.runs)
+
+    def test_08_neustart_nach_ziel_kein_zweiter_start(self):
+        s = Sim(top=44, bottom=42).run("13:30")
+        s.restart()
+        s.bottom -= 8   # Entnahme, oben bleibt warm
+        s.run("17:59")
+        self.assertEqual(len(s.runs), 1)
+
+    def test_09_pv_sensor_fehlt(self):
+        s = Sim(surplus=None, charge=None, soc=None).run("18:00")
+        self.assertEqual(len(s.runs), 1)
+        self.assertGreaterEqual(s.runs[0]["water"], 50)
+
+    def test_10_eingriff_von_hand(self):
+        s = Sim().run("11:00")
+        s.reg[C.REG_SET_TEMP] = 47
+        s.run("18:00")
+        self.assertEqual(s.reg[C.REG_SET_TEMP], 47)
+        self.assertEqual(s.runs, [])
+        self.assertEqual(s.pv.status["state"], "manual")
+
+    def test_11_eingriff_waehrend_lauf(self):
+        s = Sim().run("13:15")
+        s.reg[C.REG_SET_TEMP] = 55
+        s.run("14:00")
+        self.assertEqual((s.reg[C.REG_SET_TEMP], s.reg[C.REG_MODE]), (55, C.MODE_AUTO))
+
+    def test_12_vorrang_sperre_nur_pv(self):
+        s = Sim(surplus=1500, charge=0, soc=100, **{C.CONF_PV_PRIORITY_LOCK: "lock"})
+        old = s.hass.states.get
+        s.hass.states.get = lambda e: _State("on", None) if e == "lock" else old(e)
+        s.run("18:00")
+        self.assertEqual(len(s.runs), 1)
+        self.assertTime(s.runs[0]["start"], "12:15", "12:45")
+
+    def test_13_kurze_entprellung(self):
+        s = Sim(**{C.CONF_PV_DEBOUNCE: 1}).run("18:00")
+        self.assertEqual(len(s.runs), 1)
+        self.assertGreaterEqual(s.runs[0]["water"], 50)
+
+    def test_14_schreibfehler_wird_wiederholt(self):
+        s = Sim().run("12:00")
+        s.fail_writes = 3
+        s.run("18:00")
+        self.assertEqual(len(s.runs), 1)
+        self.assertEqual(s.pv.status["starts_today"], 1)
+
+    def test_15_frist_vor_morgenzeit(self):
+        s = Sim(**{C.CONF_PV_GOAL_DEADLINE: "08:00"}).run("18:00")
+        self.assertEqual(len(s.runs), 1)
+        self.assertTime(s.runs[0]["start"], "10:00", "10:06")
+
+    def test_16_verdichter_laeuft_nicht_an(self):
+        s = Sim(compressor=False).run("14:00")
+        ups = [t for t, r, v in s.writes if r == C.REG_SET_TEMP and v == 65]
+        self.assertGreaterEqual(len(ups), 2)
+        for a, b in zip(ups, ups[1:]):
+            self.assertGreaterEqual((s._at(b) - s._at(a)).total_seconds(), 38 * 60)
+
+    def test_17_wassertemperatur_fehlt(self):
+        s = Sim()
+        s.now = s._at("14:30")
+        data = {C.REG_SET_TEMP: 50, C.REG_MODE: C.MODE_ECO, C.REG_FUNCTION: 1, C.REG_STATUS: 0}
+        asyncio.run(s.pv.async_evaluate(s.co, data, s.now))
+        self.assertEqual(s.writes, [])
+
+    def test_18_knapp_unter_ziel_kein_start(self):
+        s = Sim(top=49.9, bottom=49.9, eco_start=False).run("18:00")
+        self.assertEqual(s.runs, [])
+
+    def test_19_nach_der_frist_eingeschaltet(self):
+        s = Sim(start="16:00").run("19:30")
+        self.assertEqual(len(s.runs), 1)
+        self.assertTime(s.runs[0]["start"], "16:00", "16:06")
+
+    def test_20_zu_spaet_eingeschaltet(self):
+        s = Sim(start="18:30", eco_start=False).run("22:00")
+        self.assertEqual(s.runs, [])
+
+    def test_21_akku_grenze_flattert_nicht(self):
+        soc = lambda h: 95 if int(h * 60) % 2 else 94
+        s = Sim(top=55, bottom=55, surplus=1500, charge=1500, soc=soc).run("12:00")
+        self.assertIn(65, [v for _, r, v in s.writes])
+        self.assertEqual(len(s.runs), 1)
+
+    def test_22_funktion_aus_wie_bisher(self):
+        s = Sim(**{C.CONF_PV_GOAL_ENABLED: False}).run("18:00")
+        self.assertEqual((s.runs, s.writes), ([], []))
+        self.assertNotIn("goal_open", s.states_seen)
+
+    def test_23_funktion_aus_aber_abbruchschutz(self):
+        pv_w = lambda h: 1000 if 10 <= h < 11 else 0
+        s = Sim(surplus=pv_w, soc=100, **{C.CONF_PV_GOAL_ENABLED: False}).run("17:00")
+        self.assertEqual(len(s.runs), 1)
+        self.assertGreaterEqual(s.runs[0]["water"], 50)
+
+    def test_issue_41_wetter_wird_schlechter(self):
+        """#41: Normal 50, Erhöht 54, Überschuss fällt bei 48 °C weg -> Lauf ging aus."""
+        s = Sim(top=44, bottom=43, soc=100, surplus=lambda h: 1000 if h < 10.5 else 0,
+                **{C.CONF_PV_GOAL_ENABLED: False, C.CONF_PV_TEMP_NORMAL: 54}).run("16:00")
+        self.assertIn(54, [v for _, r, v in s.writes if r == C.REG_SET_TEMP])
+        self.assertEqual(len(s.runs), 1)
+        self.assertGreaterEqual(s.runs[0]["water"], 50)
+        self.assertEqual((s.reg[C.REG_SET_TEMP], s.reg[C.REG_MODE]), (50, C.MODE_ECO))
+
+    def test_24_erhoeht_nicht_ueber_normal(self):
+        s = Sim(**{C.CONF_PV_TEMP_NORMAL: 50}).run("18:00")
+        self.assertEqual(len(s.runs), 1)
+        self.assertGreaterEqual(s.runs[0]["water"], 50)
+        self.assertEqual(s.reg[C.REG_MODE], C.MODE_ECO)
+
+
+class Notheizung(unittest.TestCase):
+    def test_oben_warm_loest_nicht_aus(self):
+        s = Sim(top=44, bottom=33, start="05:00").run("09:30")
+        self.assertEqual(s.runs, [])
+
+    def test_oben_an_schwelle_bis_sollwert(self):
+        s = Sim(top=40.5, bottom=30, start="05:00").run("12:00")
+        self.assertEqual(len(s.runs), 1)
+        self.assertGreaterEqual(s.runs[0]["water"], 50)
+        self.assertEqual(s.reg[C.REG_MODE], C.MODE_ECO)
+
+    def test_vorgabe_wassertemperatur(self):
+        s = Sim(top=44, bottom=32, start="05:00",
+                **{C.CONF_EMERGENCY_SENSOR: C.EMERGENCY_SENSOR_WATER,
+                   C.CONF_EMERGENCY_CRITICAL: 38}).run("06:00")
+        self.assertEqual(len(s.runs), 1)
+
+    def test_oben_fehlt_nimmt_wasser(self):
+        s = Sim()
+        data = {C.REG_SET_TEMP: 50, C.REG_MODE: C.MODE_ECO, C.REG_WATER_TEMP: 39}
+        asyncio.run(s.em.async_evaluate(s.co, data))
+        self.assertTrue(s.em.active)
+
+
+if __name__ == "__main__":
+    unittest.main()

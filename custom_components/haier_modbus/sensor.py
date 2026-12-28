@@ -194,7 +194,8 @@ class HaierPvStatus(HaierModbusEntity, SensorEntity):
     _attr_translation_key = "pv_status"
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_options = ["off", "base", "normal", "boost", "manual", "held",
-                     "priority_battery", "priority_lock", "priority_sensor"]
+                     "priority_battery", "priority_lock", "priority_sensor",
+                     "goal_open", "goal_heat"]
     _attr_icon = "mdi:solar-power-variant"
 
     def __init__(self, coordinator) -> None:
@@ -221,6 +222,11 @@ class HaierPvStatus(HaierModbusEntity, SensorEntity):
             "surplus_raw_w": s.get("surplus_raw"),
             "battery_charge_w": s.get("battery_charge"),
             "priority": s.get("priority"),
+            # v2.3.0: Tagesziel - Stand, spätester Start und Grund des laufenden Zyklus
+            # (device = Selbststart des Geräts, pv, deadline).
+            "goal_reached": s.get("goal_reached"),
+            "goal_latest_start": s.get("goal_latest_start"),
+            "goal_reason": s.get("goal_reason"),
         }
 
 

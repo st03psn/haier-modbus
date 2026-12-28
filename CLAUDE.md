@@ -24,6 +24,7 @@ custom_components/haier_modbus/
   dashboard_layout.py  Layout (Platzhalter @E:…@ für Entitäten, §…§ für de/en-Texte);
                        Speicher-Grafik = button-card-JS aus _tank_js/coil_markup, Tipp→Verlauf via _JS_MI
   const.py         Register-Karte, Options-Keys, Defaults
+tests/               Simulation von pv.py/emergency.py ohne HA
 docs/
   register-map.md     Modbus-Register (Quelle: Hersteller-PDF im selben Ordner)
   geraete-grenzen.md  Temperatur-/Leistungsgrenzen des Geräts – VOR Regelungsarbeit lesen
@@ -102,6 +103,12 @@ Diese Punkte haben in der Vergangenheit reale Fehler verursacht:
   eine verdrehte Konfiguration den Heizstab nicht dauerhaft aussperrt.
 - **Schichtreihenfolge:** Schicht 1 (WP-Stufen) läuft **vor** Schicht 2 (Heizstab), damit
   dessen Deckel-Gate den Stand desselben Zyklus sieht.
+- **Nie unter der Normal-Zieltemperatur zurückschalten:** 65/AUTO → 50/ECO stoppt den Verdichter
+  sofort, und das ECO-Programm startet erst wieder bei Tank oben ≤ Soll − 5 K. Beides gemessen,
+  s. `docs/geraete-grenzen.md` („Startverhalten“). `holding_base` in `pv.py` verhindert das.
+- **Tagesziel (`pv_goal_*`):** Der Selbststart des Geräts wird nur erkannt, nie gesteuert. Läuft
+  ein eigener Zyklus dafür, steht das in `_goal_run` (persistiert) – sonst hielte `_hold_run` nach
+  einem Neustart 65 °C bis zum Laufende, auch aus dem Netz.
 - **Entprellung:** ein gemeinsamer `_debounced()`-Mechanismus für alle Stufen; jeder
   Stufenwechsel braucht die volle Entprellzeit.
 
@@ -125,19 +132,18 @@ Diese Punkte haben in der Vergangenheit reale Fehler verursacht:
 
 ## Testen
 
-Es gibt **kein** automatisiertes Testsetup; CI fährt nur `hassfest` + HACS-Validierung.
+CI fährt nur `hassfest` + HACS-Validierung. Die Regelung (`pv.py`, `emergency.py`) wird lokal in
+`tests/` simuliert: echte Logik, gestubbtes HA, einfaches Gerätemodell.
 Vor jedem Commit mindestens:
 
 ```bash
 python -m py_compile custom_components/haier_modbus/*.py
+python -m unittest discover tests
 python -c "import json;[json.load(open(f'custom_components/haier_modbus/{f}',encoding='utf-8')) for f in ['manifest.json','strings.json','translations/de.json','translations/en.json']]"
 ```
 
-Für Regelungsänderungen lohnt eine **Simulation der echten Logik** mit gestubbten
-HA-Modulen (`homeassistant.*` als Dummy-Packages in `sys.modules`, `pv.py` per
-`importlib` direkt laden, damit das Paket-`__init__` nicht greift). Damit lassen sich
-Überschuss-Rampen und Reload-Szenarien durchspielen, ohne HA zu starten — hat mehrere
-Fehler vor dem Merge gefunden.
+Regelungsänderungen brauchen dort ein Szenario (Überschuss-Rampe, Entnahme, Neustart mitten
+im Lauf …) — das hat mehrere Fehler vor dem Merge gefunden.
 
 Ist eine Home-Assistant-MCP-Verbindung verfügbar, sind **echte Verlaufsdaten** das beste
 Beweismittel für Regelungsfragen (Historie/Statistik der Temperatur-, Modus- und

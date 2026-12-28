@@ -1,4 +1,4 @@
-"""Time: Uhrzeit-Fenster als Options-Fassade (Legionellen-ECO-Fenster).
+"""Time: Uhrzeit-Fenster als Options-Fassade (Legionellen-ECO-Fenster, Tagesziel-Frist).
 
 Erste ``time``-Plattform der Integration. Speicherformat bleibt der bestehende
 ``"HH:MM"``-String in ``entry.options`` (kompatibel mit
@@ -20,9 +20,13 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from .const import (
     CONF_LEGIONELLA_WINDOW_END,
     CONF_LEGIONELLA_WINDOW_START,
+    CONF_PV_GOAL_DEADLINE,
+    CONF_PV_MODE,
     DEFAULT_LEGIONELLA_WINDOW_END,
     DEFAULT_LEGIONELLA_WINDOW_START,
+    DEFAULT_PV_GOAL_DEADLINE,
     DOMAIN,
+    PV_MODE_COORDINATOR,
 )
 from .entity import HaierModbusEntity
 
@@ -44,12 +48,21 @@ LEGIONELLA_TIMES: tuple[OptionTime, ...] = (
                icon="mdi:clock-end"),
 )
 
+# Frist fürs Tagesziel (v2.3.0): nur im Coordinator-Modus relevant.
+PV_COORDINATOR_TIMES: tuple[OptionTime, ...] = (
+    OptionTime(key=CONF_PV_GOAL_DEADLINE, default=DEFAULT_PV_GOAL_DEADLINE,
+               icon="mdi:flag-checkered"),
+)
+
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     coordinator = hass.data[DOMAIN][entry.entry_id]
-    async_add_entities(HaierOptionTime(coordinator, d) for d in LEGIONELLA_TIMES)
+    times = LEGIONELLA_TIMES
+    if entry.options.get(CONF_PV_MODE) == PV_MODE_COORDINATOR:
+        times += PV_COORDINATOR_TIMES
+    async_add_entities(HaierOptionTime(coordinator, d) for d in times)
 
 
 class HaierOptionTime(HaierModbusEntity, TimeEntity):

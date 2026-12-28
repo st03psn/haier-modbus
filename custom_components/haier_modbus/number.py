@@ -33,6 +33,7 @@ from .const import (
     CONF_PV_COLDSTART,
     CONF_PV_COLDSTART_DELTA,
     CONF_PV_DEBOUNCE,
+    CONF_PV_GOAL_RATE,
     CONF_PV_HEATER_POWER,
     CONF_PV_HIGH,
     CONF_PV_HOLD,
@@ -53,6 +54,7 @@ from .const import (
     DEFAULT_PV_COLDSTART,
     DEFAULT_PV_COLDSTART_DELTA,
     DEFAULT_PV_DEBOUNCE,
+    DEFAULT_PV_GOAL_RATE,
     DEFAULT_PV_HEATER_POWER,
     DEFAULT_PV_HIGH,
     DEFAULT_PV_HOLD,
@@ -133,6 +135,9 @@ PV_TAGESPLAN_NUMBERS: tuple[OptionNumber, ...] = (
                  min_value=1, max_value=5, step=1, icon="mdi:counter"),
     OptionNumber(key=CONF_PV_MIN_RUN, default=DEFAULT_PV_MIN_RUN,
                  min_value=1, max_value=180, step=1, unit="min", icon="mdi:timer-play-outline"),
+    # v2.3.0: angenommene Aufheizrate für den spätesten Start zum Tagesziel.
+    OptionNumber(key=CONF_PV_GOAL_RATE, default=DEFAULT_PV_GOAL_RATE,
+                 min_value=1, max_value=10, step=0.1, unit="K/h", icon="mdi:thermometer-chevron-up"),
 )
 
 # Timing-Feinheiten: bislang nur im Options-Dialog erreichbar, dort sogar ohne Grenzen

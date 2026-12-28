@@ -77,13 +77,17 @@
           "pv_sensor": "PV surplus sensor (W)",
           "pv_temp_base": "Normal target temperature (°C)",
           "pv_temp_normal": "Elevated target temperature (°C)",
+          "pv_goal_enabled": "Daily hot-water goal",
+          "pv_goal_deadline": "Goal reached by",
           "pv_temp_high": "Boost target temperature (°C, Executor only)"
         },
         "data_description": {
           "pv_sensor": "Raw PV surplus in W (≥ 0). Required for Coordinator mode.",
           "pv_temp_base": "Normal target temperature (no surplus) — also the setpoint the controller falls back to when a cycle ends.",
           "pv_temp_normal": "Elevated target, must be reachable by the **compressor alone** — hence capped at 65 °C (data sheet: max. temperature output, heat pump only). Also the boost target: Boost is a power sink (heat pump + heater together), not its own temperature tier. Must be higher than the normal target temperature.",
-          "pv_temp_high": "Only relevant for the Executor program now (select.haier_hwhp_pv_program, \"Boost\" program) — in Coordinator mode, Boost uses the same target as Elevated."
+          "pv_temp_high": "Only relevant for the Executor program now (select.haier_hwhp_pv_program, \"Boost\" program) — in Coordinator mode, Boost uses the same target as Elevated.",
+          "pv_goal_enabled": "Once a day the tank should reach the normal target temperature; until then hot water takes priority over the home battery. The device's own ECO start counts. Otherwise the heat pump starts on PV surplus — even while the battery is charging — or in time for the deadline, if necessary with grid power. Replaces the fixed morning start; its time is when the day begins.",
+          "pv_goal_deadline": "Without enough PV, the heat pump starts just early enough to reach the normal target by this time."
         },
         "sections": {
           "battery": {
@@ -136,7 +140,8 @@
               "pv_min_run": "Minimum run time (min)",
               "pv_max_starts": "Max. starts/day (ladder)",
               "pv_debounce": "Debounce time (minutes)",
-              "pv_min_off": "Minimum off-time before a raise (min)"
+              "pv_min_off": "Minimum off-time before a raise (min)",
+              "pv_goal_rate": "Assumed heat-up rate (K/h)"
             },
             "data_description": {
               "pv_morning_time": "Once per day at this time, if the water is below the normal target, kick the setpoint to the elevated target so the heat pump starts within the device ECO window. Shares the daily quota (below) with the cold start.",
@@ -145,7 +150,8 @@
               "pv_hold": "Buffer above which the heat-pump cycle is raised to and held at the elevated target — but the daytime raise happens only while the pump already runs (piggyback), so no extra cold starts. Drops back to normal after the debounce time once surplus stays below this and Boost is off.",
               "pv_min_run": "How long an already-started cycle is held AT MINIMUM, regardless of surplus. Once the compressor runs, its start is already paid for — a passing cloud should not kill it. Symmetric to the minimum stand time (anti-cycling) before the next start.",
               "pv_max_starts": "How many ladder-triggered starts (morning start + cold start together) are allowed per day — default 1, for \"as few compressor cycles as possible\". Device-initiated starts don't count.",
-              "pv_min_off": "Anti-short-cycle for EVERY setpoint raise while the pump is off (morning start AND cold start): waits until the compressor has been off at least this long. Daytime raises while already running (piggyback) are unaffected."
+              "pv_min_off": "Anti-short-cycle for EVERY setpoint raise while the pump is off (morning start AND cold start): waits until the compressor has been off at least this long. Daytime raises while already running (piggyback) are unaffected.",
+              "pv_goal_rate": "Used to calculate the latest start for the daily goal. Lower = starts earlier. Measured on an HP200M7 in winter: about 2.8–4.4 K/h; smaller tanks heat up faster."
             }
           }
         }
@@ -244,7 +250,8 @@
         "description": "Two optional protection functions. Thresholds, times and target temperatures can be adjusted later under “Configure → Protection”.",
         "data": {
           "emergency_enabled": "Emergency reheat (ECO→AUTO/ELEC at critical temperature)",
-          "emergency_critical": "Critical water temperature (°C)",
+          "emergency_sensor": "Emergency trigger sensor",
+          "emergency_critical": "Critical temperature (°C)",
           "emergency_recover": "Recovered water temperature (°C)",
           "emergency_mode": "Emergency escalation mode",
           "legionella_enabled": "Legionella protection (periodic 65 °C disinfection)",
@@ -257,7 +264,8 @@
         },
         "data_description": {
           "emergency_enabled": "When the water gets critically cold, temporarily switches ECO→AUTO/ELEC to heat immediately (even outside the ECO time window); back to ECO on recovery.",
-          "emergency_critical": "Below this water temperature the emergency reheat escalates.",
+          "emergency_sensor": "Water temperature is the average of top and bottom (previous behaviour). Tank top is what comes out of the tap: at an average of 38 °C the top is often still at 43–44 °C, so the emergency reheat waits longer. Recommended threshold with tank top: 40 °C.",
+          "emergency_critical": "At or below this temperature, measured at the selected sensor, the emergency reheat escalates.",
           "emergency_recover": "At/above this water temperature it switches back to ECO.",
           "emergency_mode": "AUTO (default, previous behaviour): heat-pump priority, like a normal AUTO run. ELEC: heater only — fastest reheat, for when it's truly urgent. Reg 1 is a mode value (not a bitfield), so ELEC is a real mode switch, not a boost bit.",
           "legionella_enabled": "Forces a thermal disinfection at least every X days: heats the tank to the target until the bottom (tank bottom) holds the verification threshold for the hold time. If the tank gets fully heated anyway in between (e.g. PV boost), that counts and the timer resets. Scald risk: with 65 °C use a thermostatic mixing valve.",
@@ -292,13 +300,17 @@
           "pv_sensor": "PV surplus sensor (W)",
           "pv_temp_base": "Normal target temperature (°C)",
           "pv_temp_normal": "Elevated target temperature (°C)",
+          "pv_goal_enabled": "Daily hot-water goal",
+          "pv_goal_deadline": "Goal reached by",
           "pv_temp_high": "Boost target temperature (°C, Executor only)"
         },
         "data_description": {
           "pv_sensor": "Raw PV surplus in W (≥ 0). Required for Coordinator mode.",
           "pv_temp_base": "Normal target temperature (no surplus) — also the setpoint the controller falls back to when a cycle ends.",
           "pv_temp_normal": "Elevated target, must be reachable by the **compressor alone** — hence capped at 65 °C (data sheet: max. temperature output, heat pump only). Also the boost target: Boost is a power sink (heat pump + heater together), not its own temperature tier. Must be higher than the normal target temperature.",
-          "pv_temp_high": "Only relevant for the Executor program now (select.haier_hwhp_pv_program, \"Boost\" program) — in Coordinator mode, Boost uses the same target as Elevated."
+          "pv_temp_high": "Only relevant for the Executor program now (select.haier_hwhp_pv_program, \"Boost\" program) — in Coordinator mode, Boost uses the same target as Elevated.",
+          "pv_goal_enabled": "Once a day the tank should reach the normal target temperature; until then hot water takes priority over the home battery. The device's own ECO start counts. Otherwise the heat pump starts on PV surplus — even while the battery is charging — or in time for the deadline, if necessary with grid power. Replaces the fixed morning start; its time is when the day begins.",
+          "pv_goal_deadline": "Without enough PV, the heat pump starts just early enough to reach the normal target by this time."
         },
         "sections": {
           "battery": {
@@ -351,7 +363,8 @@
               "pv_min_run": "Minimum run time (min)",
               "pv_max_starts": "Max. starts/day (ladder)",
               "pv_debounce": "Debounce time (minutes)",
-              "pv_min_off": "Minimum off-time before a raise (min)"
+              "pv_min_off": "Minimum off-time before a raise (min)",
+              "pv_goal_rate": "Assumed heat-up rate (K/h)"
             },
             "data_description": {
               "pv_morning_time": "Once per day at this time, if the water is below the normal target, kick the setpoint to the elevated target so the heat pump starts within the device ECO window. Shares the daily quota (below) with the cold start.",
@@ -360,7 +373,8 @@
               "pv_hold": "Buffer above which the heat-pump cycle is raised to and held at the elevated target — but the daytime raise happens only while the pump already runs (piggyback), so no extra cold starts. Drops back to normal after the debounce time once surplus stays below this and Boost is off.",
               "pv_min_run": "How long an already-started cycle is held AT MINIMUM, regardless of surplus. Once the compressor runs, its start is already paid for — a passing cloud should not kill it. Symmetric to the minimum stand time (anti-cycling) before the next start.",
               "pv_max_starts": "How many ladder-triggered starts (morning start + cold start together) are allowed per day — default 1, for \"as few compressor cycles as possible\". Device-initiated starts don't count.",
-              "pv_min_off": "Anti-short-cycle for EVERY setpoint raise while the pump is off (morning start AND cold start): waits until the compressor has been off at least this long. Daytime raises while already running (piggyback) are unaffected."
+              "pv_min_off": "Anti-short-cycle for EVERY setpoint raise while the pump is off (morning start AND cold start): waits until the compressor has been off at least this long. Daytime raises while already running (piggyback) are unaffected.",
+              "pv_goal_rate": "Used to calculate the latest start for the daily goal. Lower = starts earlier. Measured on an HP200M7 in winter: about 2.8–4.4 K/h; smaller tanks heat up faster."
             }
           }
         }
@@ -402,6 +416,12 @@
       "options": {
         "auto": "AUTO (heat-pump priority, default)",
         "elec": "ELEC (heater only, fastest reheat)"
+      }
+    },
+    "emergency_sensor": {
+      "options": {
+        "water": "Water temperature (average, default)",
+        "top": "Tank top"
       }
     },
     "model": {
@@ -510,7 +530,9 @@
           "held": "Active cycle held",
           "priority_battery": "Priority: battery charging",
           "priority_lock": "Priority: lock active",
-          "priority_sensor": "Priority: battery sensor missing"
+          "priority_sensor": "Priority: battery sensor missing",
+          "goal_open": "Daily goal: open",
+          "goal_heat": "Daily goal: heating"
         }
       },
       "link_status": {
@@ -584,6 +606,13 @@
           "elec": "ELEC (heater only, fastest reheat)"
         }
       },
+      "emergency_sensor": {
+        "name": "Emergency trigger sensor",
+        "state": {
+          "water": "Water temperature (average, default)",
+          "top": "Tank top"
+        }
+      },
       "pv_escalation": {
         "name": "PV escalation",
         "state": {
@@ -616,6 +645,9 @@
       },
       "pv_morning_enabled": {
         "name": "PV morning start"
+      },
+      "pv_goal_enabled": {
+        "name": "PV daily hot-water goal"
       }
     },
     "number": {
@@ -649,6 +681,9 @@
       "pv_min_run": {
         "name": "PV minimum run time"
       },
+      "pv_goal_rate": {
+        "name": "PV assumed heat-up rate"
+      },
       "pv_min_off": {
         "name": "PV minimum off-time"
       },
@@ -659,7 +694,7 @@
         "name": "PV heater rated power"
       },
       "emergency_critical": {
-        "name": "Critical water temperature"
+        "name": "Critical temperature"
       },
       "emergency_recover": {
         "name": "Recovered water temperature"
@@ -686,6 +721,9 @@
       },
       "legionella_window_end": {
         "name": "Legionella window end"
+      },
+      "pv_goal_deadline": {
+        "name": "PV daily goal deadline"
       }
     },
     "update": {

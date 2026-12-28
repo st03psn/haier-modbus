@@ -25,9 +25,11 @@ from .const import (
     CONF_EMERGENCY_ENABLED,
     CONF_LEGIONELLA_ENABLED,
     CONF_PV_BOOST_ONLY_NEGATIVE_PRICE,
+    CONF_PV_GOAL_ENABLED,
     CONF_PV_MODE,
     CONF_PV_MORNING_ENABLED,
     DEFAULT_PV_BOOST_ONLY_NEGATIVE_PRICE,
+    DEFAULT_PV_GOAL_ENABLED,
     DEFAULT_PV_MORNING_ENABLED,
     DOMAIN,
     PV_MODE_COORDINATOR,
@@ -51,11 +53,13 @@ EMERGENCY_LEGIONELLA_SWITCHES: tuple[OptionSwitch, ...] = (
     OptionSwitch(key=CONF_LEGIONELLA_ENABLED, default=False, icon="mdi:bacteria-outline"),
 )
 
-# Morgen-Start an/aus: nur im Coordinator-Modus relevant (der Executor überlässt den
+# Morgen-Start und Tagesziel an/aus: nur im Coordinator-Modus relevant (der Executor überlässt den
 # Tagesplan dem HEMS).
 PV_COORDINATOR_SWITCHES: tuple[OptionSwitch, ...] = (
     OptionSwitch(key=CONF_PV_MORNING_ENABLED, default=DEFAULT_PV_MORNING_ENABLED,
                  icon="mdi:weather-sunset-up"),
+    OptionSwitch(key=CONF_PV_GOAL_ENABLED, default=DEFAULT_PV_GOAL_ENABLED,
+                 icon="mdi:flag-checkered"),
 )
 
 

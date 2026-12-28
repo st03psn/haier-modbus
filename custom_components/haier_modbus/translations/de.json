@@ -77,13 +77,17 @@
           "pv_sensor": "PV-Überschuss-Sensor (W)",
           "pv_temp_base": "Normal-Zieltemperatur (°C)",
           "pv_temp_normal": "Erhöht-Zieltemperatur (°C)",
+          "pv_goal_enabled": "Tagesziel Warmwasser",
+          "pv_goal_deadline": "Tagesziel fertig bis",
           "pv_temp_high": "Boost-Zieltemperatur (°C, nur Executor)"
         },
         "data_description": {
           "pv_sensor": "Roher PV-Überschuss in W (≥ 0). Im Coordinator-Modus erforderlich.",
           "pv_temp_base": "Normal-Zieltemperatur (ohne Überschuss) – zugleich der Bezugspunkt für den nächtlichen Rückfall bei Zyklusende.",
           "pv_temp_normal": "Erhöht-Zieltemperatur, vom **Verdichter allein** zu erreichen – daher auf 65 °C begrenzt (Datenblatt: max. Temperaturausgabe nur Wärmepumpe). Zugleich die Boost-Zieltemperatur: Boost ist eine Leistungssenke (WP + Heizstab gemeinsam), keine eigene Temperaturstufe. Muss höher liegen als die Normal-Zieltemperatur.",
-          "pv_temp_high": "Nur noch für das Executor-Programm relevant (select.haier_hwhp_pv_program, Programm „Boost“) – im Coordinator-Modus nutzt Boost dieselbe Zieltemperatur wie Erhöht."
+          "pv_temp_high": "Nur noch für das Executor-Programm relevant (select.haier_hwhp_pv_program, Programm „Boost“) – im Coordinator-Modus nutzt Boost dieselbe Zieltemperatur wie Erhöht.",
+          "pv_goal_enabled": "Einmal am Tag soll der Speicher die Normal-Zieltemperatur erreichen; bis dahin geht Warmwasser vor Hausakku. Der Selbststart des Geräts im ECO-Programm zählt mit. Sonst startet die Wärmepumpe bei PV-Überschuss – auch wenn der Akku gerade lädt – oder rechtzeitig zur Frist, notfalls mit Netzstrom. Ersetzt den fixen Morgen-Start; dessen Uhrzeit bleibt der Tagesbeginn.",
+          "pv_goal_deadline": "Ohne genug PV startet die Wärmepumpe gerade so früh, dass die Normal-Zieltemperatur bis zu dieser Uhrzeit erreicht ist."
         },
         "sections": {
           "battery": {
@@ -136,7 +140,8 @@
               "pv_min_run": "Mindestlaufzeit (min)",
               "pv_max_starts": "Max. Starts/Tag (Leiter)",
               "pv_debounce": "Entprellzeit (Minuten)",
-              "pv_min_off": "Mindest-Stillstand vor Anhebung (min)"
+              "pv_min_off": "Mindest-Stillstand vor Anhebung (min)",
+              "pv_goal_rate": "Angenommene Aufheizrate (K/h)"
             },
             "data_description": {
               "pv_morning_time": "Einmal täglich zu dieser Uhrzeit, wenn das Wasser unter der Normal-Zieltemperatur liegt, den Sollwert auf die Erhöht-Zieltemperatur anstoßen – damit die WP im ECO-Fenster des Geräts startet. Teilt sich das Tageskontingent (s. u.) mit dem Kaltstart.",
@@ -145,7 +150,8 @@
               "pv_hold": "Puffer, oberhalb dessen der WP-Zyklus auf die Erhöht-Zieltemperatur angehoben und dort gehalten wird – das Anheben tagsüber aber nur bei bereits laufender WP (Piggyback), also keine zusätzlichen Kaltstarts. Senkt nach der Entprellzeit zurück auf Normal, sobald der Überschuss darunter bleibt und Boost aus ist.",
               "pv_min_run": "Wie lange ein einmal gestarteter Zyklus MINDESTENS gehalten wird, unabhängig vom Überschuss. Läuft der Verdichter, ist sein Start schon bezahlt – eine durchziehende Wolke soll ihn nicht abwürgen. Symmetrisch zur Mindest-Standzeit (Anti-Takt) vor dem nächsten Start.",
               "pv_max_starts": "Wie viele von der Leiter ausgelöste Starts (Morgen-Start + Kaltstart zusammen) pro Tag erlaubt sind – Default 1, für „möglichst ein Lauf pro Tag“ (Verdichterschonung). Geräte-Eigenstarts zählen nicht mit.",
-              "pv_min_off": "Anti-Takt für JEDE Sollwert-Anhebung bei stehender WP (Morgen-Start UND Kaltstart): wartet, bis der Verdichter mindestens so lange aus war. Das Anheben tagsüber bei bereits laufender WP (Piggyback) bleibt davon unberührt."
+              "pv_min_off": "Anti-Takt für JEDE Sollwert-Anhebung bei stehender WP (Morgen-Start UND Kaltstart): wartet, bis der Verdichter mindestens so lange aus war. Das Anheben tagsüber bei bereits laufender WP (Piggyback) bleibt davon unberührt.",
+              "pv_goal_rate": "Daraus wird der späteste Start für das Tagesziel berechnet. Kleiner = früherer Start. Gemessen an einer HP200M7 im Winter: etwa 2,8–4,4 K/h; kleinere Speicher heizen schneller auf."
             }
           }
         }
@@ -244,7 +250,8 @@
         "description": "Zwei optionale Schutzfunktionen. Schwellen, Zeiten und Zieltemperaturen lassen sich später unter „Konfigurieren → Schutzfunktionen“ anpassen.",
         "data": {
           "emergency_enabled": "Notfall-Nachheizung (ECO→AUTO/ELEC bei kritischer Temperatur)",
-          "emergency_critical": "Kritische Wassertemperatur (°C)",
+          "emergency_sensor": "Auslöse-Fühler der Notheizung",
+          "emergency_critical": "Kritische Temperatur (°C)",
           "emergency_recover": "Erholt-Wassertemperatur (°C)",
           "emergency_mode": "Eskalationsmodus der Notheizung",
           "legionella_enabled": "Legionellen-Schutz (periodische Desinfektion auf 65 °C)",
@@ -257,7 +264,8 @@
         },
         "data_description": {
           "emergency_enabled": "Schaltet bei kritisch niedriger Wassertemperatur vorübergehend ECO→AUTO/ELEC, damit sofort geheizt wird (auch außerhalb des ECO-Zeitfensters); bei Erholung zurück zu ECO.",
-          "emergency_critical": "Unter dieser Wassertemperatur eskaliert die Notheizung.",
+          "emergency_sensor": "Wassertemperatur ist der Mittelwert aus oben und unten (bisheriges Verhalten). Tank oben ist das, was am Hahn ankommt: Bei 38 °C Mittel sind oben oft noch 43–44 °C, die Notheizung wartet damit länger. Empfohlene Schwelle bei Tank oben: 40 °C.",
+          "emergency_critical": "Bei oder unter dieser Temperatur, gemessen am gewählten Fühler, eskaliert die Notheizung.",
           "emergency_recover": "Ab dieser Wassertemperatur wird wieder auf ECO zurückgeschaltet.",
           "emergency_mode": "AUTO (Standard, bisheriges Verhalten): WP-Vorrang, wie ein normaler AUTO-Lauf. ELEC: nur der Heizstab – schnellste Aufheizung, wenn es wirklich eilt. Reg 1 ist ein Modus-Wert (kein Bitfeld), ELEC ist daher ein echter Moduswechsel, kein Boost-Bit.",
           "legionella_enabled": "Erzwingt spätestens alle X Tage eine thermische Desinfektion: heizt den Speicher auf die Zieltemperatur, bis der Boden (Tank unten) die Nachweis-Schwelle für die Haltezeit hält. Wird der Speicher zwischendurch ohnehin voll durchgeheizt (z. B. PV-Boost), zählt das und der Timer springt zurück. Verbrühgefahr: bei 65 °C ein thermostatisches Mischventil vorsehen.",
@@ -292,13 +300,17 @@
           "pv_sensor": "PV-Überschuss-Sensor (W)",
           "pv_temp_base": "Normal-Zieltemperatur (°C)",
           "pv_temp_normal": "Erhöht-Zieltemperatur (°C)",
+          "pv_goal_enabled": "Tagesziel Warmwasser",
+          "pv_goal_deadline": "Tagesziel fertig bis",
           "pv_temp_high": "Boost-Zieltemperatur (°C, nur Executor)"
         },
         "data_description": {
           "pv_sensor": "Roher PV-Überschuss in W (≥ 0). Im Coordinator-Modus erforderlich.",
           "pv_temp_base": "Normal-Zieltemperatur (ohne Überschuss) – zugleich der Bezugspunkt für den nächtlichen Rückfall bei Zyklusende.",
           "pv_temp_normal": "Erhöht-Zieltemperatur, vom **Verdichter allein** zu erreichen – daher auf 65 °C begrenzt (Datenblatt: max. Temperaturausgabe nur Wärmepumpe). Zugleich die Boost-Zieltemperatur: Boost ist eine Leistungssenke (WP + Heizstab gemeinsam), keine eigene Temperaturstufe. Muss höher liegen als die Normal-Zieltemperatur.",
-          "pv_temp_high": "Nur noch für das Executor-Programm relevant (select.haier_hwhp_pv_program, Programm „Boost“) – im Coordinator-Modus nutzt Boost dieselbe Zieltemperatur wie Erhöht."
+          "pv_temp_high": "Nur noch für das Executor-Programm relevant (select.haier_hwhp_pv_program, Programm „Boost“) – im Coordinator-Modus nutzt Boost dieselbe Zieltemperatur wie Erhöht.",
+          "pv_goal_enabled": "Einmal am Tag soll der Speicher die Normal-Zieltemperatur erreichen; bis dahin geht Warmwasser vor Hausakku. Der Selbststart des Geräts im ECO-Programm zählt mit. Sonst startet die Wärmepumpe bei PV-Überschuss – auch wenn der Akku gerade lädt – oder rechtzeitig zur Frist, notfalls mit Netzstrom. Ersetzt den fixen Morgen-Start; dessen Uhrzeit bleibt der Tagesbeginn.",
+          "pv_goal_deadline": "Ohne genug PV startet die Wärmepumpe gerade so früh, dass die Normal-Zieltemperatur bis zu dieser Uhrzeit erreicht ist."
         },
         "sections": {
           "battery": {
@@ -351,7 +363,8 @@
               "pv_min_run": "Mindestlaufzeit (min)",
               "pv_max_starts": "Max. Starts/Tag (Leiter)",
               "pv_debounce": "Entprellzeit (Minuten)",
-              "pv_min_off": "Mindest-Stillstand vor Anhebung (min)"
+              "pv_min_off": "Mindest-Stillstand vor Anhebung (min)",
+              "pv_goal_rate": "Angenommene Aufheizrate (K/h)"
             },
             "data_description": {
               "pv_morning_time": "Einmal täglich zu dieser Uhrzeit, wenn das Wasser unter der Normal-Zieltemperatur liegt, den Sollwert auf die Erhöht-Zieltemperatur anstoßen – damit die WP im ECO-Fenster des Geräts startet. Teilt sich das Tageskontingent (s. u.) mit dem Kaltstart.",
@@ -360,7 +373,8 @@
               "pv_hold": "Puffer, oberhalb dessen der WP-Zyklus auf die Erhöht-Zieltemperatur angehoben und dort gehalten wird – das Anheben tagsüber aber nur bei bereits laufender WP (Piggyback), also keine zusätzlichen Kaltstarts. Senkt nach der Entprellzeit zurück auf Normal, sobald der Überschuss darunter bleibt und Boost aus ist.",
               "pv_min_run": "Wie lange ein einmal gestarteter Zyklus MINDESTENS gehalten wird, unabhängig vom Überschuss. Läuft der Verdichter, ist sein Start schon bezahlt – eine durchziehende Wolke soll ihn nicht abwürgen. Symmetrisch zur Mindest-Standzeit (Anti-Takt) vor dem nächsten Start.",
               "pv_max_starts": "Wie viele von der Leiter ausgelöste Starts (Morgen-Start + Kaltstart zusammen) pro Tag erlaubt sind – Default 1, für „möglichst ein Lauf pro Tag“ (Verdichterschonung). Geräte-Eigenstarts zählen nicht mit.",
-              "pv_min_off": "Anti-Takt für JEDE Sollwert-Anhebung bei stehender WP (Morgen-Start UND Kaltstart): wartet, bis der Verdichter mindestens so lange aus war. Das Anheben tagsüber bei bereits laufender WP (Piggyback) bleibt davon unberührt."
+              "pv_min_off": "Anti-Takt für JEDE Sollwert-Anhebung bei stehender WP (Morgen-Start UND Kaltstart): wartet, bis der Verdichter mindestens so lange aus war. Das Anheben tagsüber bei bereits laufender WP (Piggyback) bleibt davon unberührt.",
+              "pv_goal_rate": "Daraus wird der späteste Start für das Tagesziel berechnet. Kleiner = früherer Start. Gemessen an einer HP200M7 im Winter: etwa 2,8–4,4 K/h; kleinere Speicher heizen schneller auf."
             }
           }
         }
@@ -402,6 +416,12 @@
       "options": {
         "auto": "AUTO (WP-Vorrang, Standard)",
         "elec": "ELEC (nur Heizstab, schnellste Aufheizung)"
+      }
+    },
+    "emergency_sensor": {
+      "options": {
+        "water": "Wassertemperatur (Mittelwert, Vorgabe)",
+        "top": "Tank oben"
       }
     },
     "model": {
@@ -510,7 +530,9 @@
           "held": "Laufender Zyklus gehalten",
           "priority_battery": "Vorrang: Akku lädt",
           "priority_lock": "Vorrang: Sperre aktiv",
-          "priority_sensor": "Vorrang: Akku-Sensor fehlt"
+          "priority_sensor": "Vorrang: Akku-Sensor fehlt",
+          "goal_open": "Tagesziel: offen",
+          "goal_heat": "Tagesziel: heizt"
         }
       },
       "link_status": {
@@ -584,6 +606,13 @@
           "elec": "ELEC (nur Heizstab, schnellste Aufheizung)"
         }
       },
+      "emergency_sensor": {
+        "name": "Auslöse-Fühler Notheizung",
+        "state": {
+          "water": "Wassertemperatur (Mittelwert, Vorgabe)",
+          "top": "Tank oben"
+        }
+      },
       "pv_escalation": {
         "name": "PV Eskalation",
         "state": {
@@ -616,6 +645,9 @@
       },
       "pv_morning_enabled": {
         "name": "PV Morgen-Start"
+      },
+      "pv_goal_enabled": {
+        "name": "PV Tagesziel Warmwasser"
       }
     },
     "number": {
@@ -649,6 +681,9 @@
       "pv_min_run": {
         "name": "PV Mindestlaufzeit"
       },
+      "pv_goal_rate": {
+        "name": "PV angenommene Aufheizrate"
+      },
       "pv_min_off": {
         "name": "PV Mindest-Stillstand"
       },
@@ -659,7 +694,7 @@
         "name": "PV Heizstab-Nennleistung"
       },
       "emergency_critical": {
-        "name": "Kritische Wassertemperatur"
+        "name": "Kritische Temperatur"
       },
       "emergency_recover": {
         "name": "Erholt-Wassertemperatur"
@@ -686,6 +721,9 @@
       },
       "legionella_window_end": {
         "name": "Legionellen Fenster Ende"
+      },
+      "pv_goal_deadline": {
+        "name": "PV Tagesziel fertig bis"
       }
     },
     "update": {
