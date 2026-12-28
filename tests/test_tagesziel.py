@@ -357,6 +357,79 @@ class Tagesziel(unittest.TestCase):
         self.assertEqual(s.reg[C.REG_MODE], C.MODE_ECO)
 
 
+class AkkuVorrang(unittest.TestCase):
+    """v2.3.1: Vorrang nur bei PV-Ladung und nur über der Normal-Zieltemperatur."""
+
+    OFF = {C.CONF_PV_GOAL_ENABLED: False}
+
+    def test_netzladung_ohne_pv_kein_vorrang(self):
+        """28.12.: Notstrom-Reserve lädt nach Sonnenuntergang mit 3,4 kW aus dem Netz."""
+        s = Sim(top=55, bottom=55, surplus=0, charge=3400, soc=88, start="16:15", **self.OFF)
+        s.run("18:00")
+        self.assertEqual(s.states_seen, ["base"])
+        self.assertEqual(s.runs, [])
+
+    def test_netzladung_nimmt_pv_nicht_weg(self):
+        s = Sim(top=55, bottom=55, surplus=800, charge=3500, soc=88, **self.OFF).run("12:00")
+        self.assertEqual(len(s.runs), 1)
+        self.assertGreater(s.water, 57)
+
+    def test_netzladung_kein_heizstab(self):
+        s = Sim(top=55, bottom=55, surplus=2500, charge=3500, soc=88,
+                **{**self.OFF, C.CONF_PV_ESCALATION: C.PV_ESC_BOOST}).run("12:00")
+        self.assertEqual(len(s.runs), 1)
+        self.assertNotIn("boost", s.states_seen)
+
+    def test_pv_ladung_ueber_normal_hat_vorrang(self):
+        s = Sim(top=55, bottom=55, surplus=1500, charge=1500, soc=88, **self.OFF).run("12:00")
+        self.assertEqual(s.runs, [])
+        self.assertEqual(s.pv.status["state"], "priority_battery")
+
+    def test_pv_ladung_unter_normal_ohne_vorrang(self):
+        s = Sim(surplus=1000, charge=1000, soc=88, **self.OFF).run("16:00")
+        self.assertEqual(len(s.runs), 1)
+        self.assertTrue(50 <= s.runs[0]["water"] < 51.5, s.runs)
+
+    def test_kein_start_fuer_ein_grad(self):
+        s = Sim(top=49.9, bottom=49.9, surplus=1500, charge=1500, soc=88, eco_start=False,
+                **self.OFF).run("12:00")
+        self.assertEqual(s.runs, [])
+
+    def test_grosser_akku_wandlungsverlust_ist_keine_netzladung(self):
+        s = Sim(top=55, bottom=55, surplus=9500, charge=10000, soc=88, **self.OFF).run("12:00")
+        self.assertEqual(s.runs, [])
+
+    def test_neustart_im_lauf_unter_normal(self):
+        """Neustart bei 48 °C: Der Lauf darf nicht am Akku-Vorrang abbrechen."""
+        s = Sim(surplus=1000, charge=1000, soc=88, **self.OFF)
+        s.run("10:00")
+        while s.water < 48:
+            s.run((s.now + timedelta(minutes=1)).strftime("%H:%M"))
+        self.assertTrue(s.on)
+        s.restart()
+        s.run("16:00")
+        self.assertEqual(len(s.runs), 1)
+        self.assertGreaterEqual(s.water, 50)
+
+    def test_messspitzen_sind_keine_netzladung(self):
+        """Akku- und PV-Sensor melden versetzt: Spitzen dürfen den Lauf nicht verlängern."""
+        spike = lambda h: 2500 if int(h * 120) % 6 == 0 else 1500
+        s = Sim(surplus=1500, charge=spike, soc=88).run("16:00")
+        self.assertLess(s.runs[0]["water"], 51.5)
+
+    def test_akku_sensor_fehlt(self):
+        kalt = Sim(surplus=1000, charge=None, soc=88, **self.OFF).run("12:00")
+        self.assertEqual(len(kalt.runs), 1)
+        warm = Sim(top=55, bottom=55, surplus=1000, charge=None, soc=88, **self.OFF).run("12:00")
+        self.assertEqual(warm.runs, [])
+        self.assertEqual(warm.pv.status["state"], "priority_sensor")
+
+    def test_grund_schon_waehrend_des_anlaufs(self):
+        s = Sim(start="16:00").run("16:02")
+        self.assertFalse(s.on)
+        self.assertEqual(s.pv.status["goal_reason"], "deadline")
+
+
 class Notheizung(unittest.TestCase):
     def test_oben_warm_loest_nicht_aus(self):
         s = Sim(top=44, bottom=33, start="05:00").run("09:30")

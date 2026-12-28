@@ -109,6 +109,10 @@ Diese Punkte haben in der Vergangenheit reale Fehler verursacht:
 - **Tagesziel (`pv_goal_*`):** Der Selbststart des Geräts wird nur erkannt, nie gesteuert. Läuft
   ein eigener Zyklus dafür, steht das in `_goal_run` (persistiert) – sonst hielte `_hold_run` nach
   einem Neustart 65 °C bis zum Laufende, auch aus dem Netz.
+- **Akku-Vorrang (`_effective_surplus`)** liefert zwei Werte: WP-Stufen und Heizstab. Unter der
+  Normal-Zieltemperatur und bei Netzladung rechnen die WP-Stufen (auch der Kaltstart) mit dem
+  rohen Überschuss, der Heizstab nie. Netzladung wird aus Ladung > Überschuss erkannt; einzelne
+  Ausreißer sind normal, weil die Sensoren versetzt melden.
 - **Entprellung:** ein gemeinsamer `_debounced()`-Mechanismus für alle Stufen; jeder
   Stufenwechsel braucht die volle Entprellzeit.
 

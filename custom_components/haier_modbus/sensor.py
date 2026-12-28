@@ -222,11 +222,13 @@ class HaierPvStatus(HaierModbusEntity, SensorEntity):
             "surplus_raw_w": s.get("surplus_raw"),
             "battery_charge_w": s.get("battery_charge"),
             "priority": s.get("priority"),
+            "battery_grid_charge": s.get("grid_charge"),   # v2.3.1: Akku lädt aus dem Netz
             # v2.3.0: Tagesziel - Stand, spätester Start und Grund des laufenden Zyklus
             # (device = Selbststart des Geräts, pv, deadline).
             "goal_reached": s.get("goal_reached"),
             "goal_latest_start": s.get("goal_latest_start"),
             "goal_reason": s.get("goal_reason"),
+            "goal_temp_c": s.get("goal_temp"),
         }
 
 

@@ -5,6 +5,21 @@ Nennenswerte Änderungen dieser Integration. Format lose nach
 1. Stelle**, **Feature = 2. Stelle**, **Bugfix/Verfeinerung = 3. Stelle**. Vollständige Notizen auch in den
 [GitHub-Releases](https://github.com/st03psn/haier-modbus/releases).
 
+## [2.3.1] - 2026-12-28
+
+**Akku-Vorrang nur noch bei PV-Ladung und nur über der Normal-Zieltemperatur.**
+
+- **Netzladung ist kein Vorrang:** Lud der Akku aus dem Netz (z. B. für eine Notstrom-Reserve),
+  zeigte die Regelung „Vorrang: Akku lädt“ und zog die Ladeleistung vom PV-Überschuss ab. Jetzt
+  wird Netzladung erkannt und ignoriert. Der Status-Sensor meldet sie als Attribut
+  `battery_grid_charge`. Ohne PV-Überschuss erscheint der Vorrang nicht mehr.
+- **Warmwasser vor Akku auch ohne Tagesziel:** Unter der Normal-Zieltemperatur bremst der Akku
+  die Wärmepumpe nicht mehr. Der Heizstab wartet weiterhin auf echten Überschuss.
+- **Tagesziel verständlicher angezeigt:** Das Dashboard nennt das Ziel („Tagesziel: heizt bis
+  50 °C“), denn der Sollwert steht zum Starten auf Erhöht. Der Wert in Watt heißt jetzt
+  „Überschuss“ und entfällt beim Tagesziel, wenn er 0 ist. Das Ziel steht auch als Attribut
+  `goal_temp_c` bereit, `goal_reason` schon während des Verdichteranlaufs.
+
 ## [2.3.0] - 2026-12-28
 
 **Tägliches Warmwasser-Ziel, kein Abbruch mitten im Aufheizen, Notheizung nach Tank oben.**
