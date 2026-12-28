@@ -10,6 +10,9 @@ Nennenswerte Änderungen dieser Integration. Format lose nach
 - **Dashboard:** Die Skala für COP pro Monat und JAZ pro Jahr reicht jetzt bis 4 statt 5. Seit
   der Korrektur aus 2.4.0 liegen die Werte meist zwischen 2 und 3. Höhere Werte erweitern die
   Skala weiterhin.
+- **Speicher-Grafik:** Ein Tipp auf die Temperaturen im Speicher öffnet jetzt auch in Chrome und
+  Edge den Verlauf. Bisher reagierte stattdessen die ganze Karte, und im Log stand ein
+  `stopPropagation`-Fehler.
 
 ## [2.4.0] - 2026-12-28
 
