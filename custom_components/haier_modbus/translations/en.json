@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Haier HWHP – connection type",
-        "description": "How is the heat pump connected? Its native interface is Modbus RTU (9600 8N1): either through a Modbus RTU-to-TCP converter on the network, or directly with a USB/RS-485 adapter on the Home Assistant machine.",
+        "description": "How is the heat pump connected? Its native interface is Modbus RTU (9600 8N1): either through a Modbus RTU-to-TCP converter on the network, or serially with a USB/RS-485 adapter: on the Home Assistant machine or on an ESPHome device such as the Home Assistant Connect AUX-2.",
         "data": {
           "connection_type": "Connection type"
         }
@@ -25,7 +25,7 @@
       },
       "serial": {
         "title": "Haier HWHP – connection (serial)",
-        "description": "Direct connection with a USB/RS-485 adapter (Modbus RTU, 8 data bits, no parity, 1 stop bit). Do not run a YAML `modbus:` configuration on the same adapter at the same time – there must be only one bus master.",
+        "description": "Connection with a USB/RS-485 adapter on the Home Assistant machine or on an ESPHome device such as the Connect AUX-2 (Modbus RTU, 8 data bits, no parity, 1 stop bit). Do not run a YAML `modbus:` configuration on the same adapter at the same time – there must be only one bus master.",
         "data": {
           "serial_port": "Serial port",
           "baudrate": "Baud rate",
@@ -33,7 +33,7 @@
           "model": "Model"
         },
         "data_description": {
-          "serial_port": "Prefer the stable path under /dev/serial/by-id/…; /dev/ttyUSB0 can change after a reboot.",
+          "serial_port": "For USB, prefer the stable path under /dev/serial/by-id/…; /dev/ttyUSB0 can change after a reboot. ESPHome devices are listed from Home Assistant 2026.5.",
           "baudrate": "9600 according to the manufacturer.",
           "slave": "Modbus address of the heat pump on the RTU bus (default 1).",
           "model": "Used for the device display and the shape in the dashboard. “…M7C-F9” = variant with solar/boiler coil; “…M8-9” = wall unit, Modbus possible according to Haier but untested."
@@ -163,7 +163,8 @@
       "temp_order_normal": "The elevated target temperature must be higher than the normal target temperature — otherwise there is no middle tier and the control tiers collapse.",
       "temp_order_high": "The boost target temperature must not be below the elevated target temperature.",
       "pv_high_too_low": "The boost threshold must be at least the heater's rated power + 50 W — otherwise the heater would switch off into grid draw.",
-      "cannot_connect_serial": "No response via the serial adapter. Check port, baud rate, slave ID and wiring (A/B); the port must not be in use by another integration."
+      "cannot_connect_serial": "No response via the serial adapter. For an ESPHome device, check that it is online. Check port, baud rate, slave ID and wiring (A/B); the port must not be in use by another integration.",
+      "serial_proxy_unsupported": "ESPHome devices such as the Connect AUX-2 need Home Assistant 2026.5 or later."
     },
     "abort": {
       "already_configured": "This heat pump is already configured."
@@ -189,7 +190,7 @@
           "connection_type": "Connection type"
         },
         "data_description": {
-          "connection_type": "TCP: via a Modbus RTU-to-TCP converter (host/port). Serial: directly via a USB/RS-485 adapter (serial port/baud rate)."
+          "connection_type": "TCP: via a Modbus RTU-to-TCP converter (host/port). Serial: via a USB/RS-485 adapter, also on an ESPHome device such as the Connect AUX-2 (serial port/baud rate)."
         }
       },
       "connection_tcp": {
@@ -210,7 +211,7 @@
       },
       "connection_serial": {
         "title": "Connection & device – serial",
-        "description": "Direct connection via a USB/RS-485 adapter (Modbus RTU, 8N1).",
+        "description": "Connection via a USB/RS-485 adapter on the Home Assistant machine or on an ESPHome device (Modbus RTU, 8N1).",
         "data": {
           "serial_port": "Serial port",
           "baudrate": "Baud rate",
@@ -220,7 +221,7 @@
           "ambient_offset": "Ambient temperature offset (°C)"
         },
         "data_description": {
-          "serial_port": "Prefer the stable path under /dev/serial/by-id/….",
+          "serial_port": "For USB, prefer the stable path under /dev/serial/by-id/…. ESPHome devices are listed from Home Assistant 2026.5.",
           "model": "Used for the device display and the shape in the dashboard. “…M7C-F9” = variant with solar/boiler coil; “…M8-9” = wall unit, Modbus possible according to Haier but untested.",
           "scan_interval": "Default 5 s. Shorter intervals fill the recorder database faster."
         }
@@ -392,6 +393,7 @@
       "pv_high_too_low": "The boost threshold must be at least the heater's rated power + 50 W — otherwise the heater would switch off into grid draw.",
       "host_required": "The TCP connection type needs a host.",
       "serial_port_required": "The serial connection type needs a serial port.",
+      "serial_proxy_unsupported": "ESPHome devices such as the Connect AUX-2 need Home Assistant 2026.5 or later.",
       "dashboard_disabled": "This action requires “Create dashboard automatically” to be enabled.",
       "dashboard_action_failed": "The dashboard action failed – see the log for details.",
       "dashboard_image_invalid": "Invalid image address – use `/local/…` or `http(s)://…` without spaces or quotes."

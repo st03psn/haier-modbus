@@ -34,6 +34,9 @@ Inoffiziell ist sie **erst ab Produktionsdatum ~April 2025** verbaut. So prüfst
 - Oder **direkt per USB/RS485-Adapter** am Home-Assistant-Rechner (ab v1.23.0,
   Verbindungsart „Seriell“). Pfad möglichst als `/dev/serial/by-id/…` wählen.
   Denselben Adapter nicht zusätzlich per YAML-`modbus:` ansprechen.
+- Oder der **USB/RS485-Adapter an einem ESPHome-Gerät** mit Serial Proxy, z. B. dem
+  **Home Assistant Connect AUX-2** (ab v2.5.0 und Home Assistant 2026.5). Das Gerät zuerst
+  in der ESPHome-Integration einrichten, dann „Seriell“ wählen; der Port steht in der Liste.
 - Das **RS485-Kabel** von der Wärmepumpe (Klemmen A/B, ggf. GND) zum Konverter
   bzw. Adapter muss man sich i. d. R. **selbst konfektionieren**. Die genaue Klemmen-/
   Anschlussbelegung steht im Handbuch; praktische Hinweise und Erfahrungen im
@@ -91,7 +94,7 @@ Oder von Hand:
 3. **Einstellungen → Geräte & Dienste → Integration hinzufügen** → „Haier".
 4. **Verbindung:** Verbindungsart wählen. **TCP:** Host = **IP des
    Modbus-Konverters** (nicht der WP), Port `502`. **Seriell:** Port des
-   USB/RS485-Adapters, Baudrate `9600`. Dann Slave `1` und Modell.
+   USB/RS485-Adapters (auch an einem ESPHome-Gerät), Baudrate `9600`. Dann Slave `1` und Modell.
 5. **Energie & COP:** Zähler wählen (leer = Geräteregister).
 6. **Schutzfunktionen:** Notfall-Nachheizung (empfohlen) und Legionellen-Schutz.
 7. **PV-Überschuss (optional):** Modus, danach Sensor, Zieltemperaturen und Tagesziel;
@@ -420,6 +423,9 @@ supports Modbus (and that's where the **Slave ID**, default `1`, is set).
 - Or **directly via a USB/RS485 adapter** on the Home Assistant machine (since
   v1.23.0, connection type “Serial”). Prefer a `/dev/serial/by-id/…` path, and do not
   also use the same adapter in a YAML `modbus:` configuration.
+- Or a **USB/RS485 adapter on an ESPHome device** with a serial proxy, e.g. the **Home
+  Assistant Connect AUX-2** (since v2.5.0, needs Home Assistant 2026.5). Set the device up
+  in the ESPHome integration first, then choose “Serial”; its port is in the list.
 - The **RS485 cable** from the heat pump (terminals A/B, possibly GND) to the
   converter or adapter usually has to be **made yourself**. See the manual for the exact
   terminal layout and this community thread for practical notes:
@@ -635,7 +641,7 @@ One click via My Home Assistant:
 
 Manually: HACS → custom repository (category *Integration*) → download → restart → add the
 integration → choose the connection type: **TCP** (converter's IP, port `502`) or
-**Serial** (USB/RS485 adapter port, 9600 baud) → slave `1`, model → energy & COP →
+**Serial** (USB/RS485 adapter port, also on an ESPHome device, 9600 baud) → slave `1`, model → energy & COP →
 protection (emergency heating, legionella) → optional PV surplus (fine-tuning in collapsible
 sections). Everything is changeable later under *Configure* (menu: connection, energy, PV,
 protection, dashboard). Requires Home Assistant **2025.1 or later**. License: [MIT](LICENSE).

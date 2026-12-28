@@ -2,7 +2,8 @@
 
 Einrichtungsassistent in drei Schritten:
   1. user  – Verbindungsart wählen, dann ``tcp`` (Konverter) oder ``serial``
-             (USB/RS-485-Adapter, #16) – jeweils mit Verbindungstest + Modell
+             (USB/RS-485-Adapter, #16, auch an einem ESPHome-Gerät, #42) – jeweils
+             mit Verbindungstest + Modell
   2. cop   – COP-/Energiequellen
   3. pv    – optionale PV-Überschuss-Steuerung (Sensor + Schwellen)
 
@@ -564,8 +565,25 @@ def _list_serial_ports() -> list[str]:
     return ports
 
 
-def _serial_port_selector(ports: list[str]):
-    """Auswahlliste mit freier Eingabe; ohne gefundene Ports ein Textfeld."""
+# Ab HA 2026.5, zusammen mit den ESPHome Serial Proxies (``esphome-hass://…``, #42).
+_HA_PORT_SELECTOR = getattr(selector, "SerialPortSelector", None)
+
+
+def _proxy_unsupported(port: str) -> bool:
+    """ESPHome-Port auf einem Home Assistant, das ihn nicht öffnen kann."""
+    return port.startswith("esphome") and _HA_PORT_SELECTOR is None
+
+
+async def _serial_port_selector(hass, current: str = ""):
+    """Portliste von HA (nennt auch ESPHome-Ports mit Namen), sonst die eigene.
+
+    Beide erlauben freie Eingabe; ohne gefundene Ports bleibt ein Textfeld.
+    """
+    if _HA_PORT_SELECTOR is not None and "usb" in hass.config.components:
+        return _HA_PORT_SELECTOR()
+    ports = await hass.async_add_executor_job(_list_serial_ports)
+    if current and current not in ports:
+        ports = [current, *ports]
     if not ports:
         return str
     return selector.SelectSelector(
@@ -660,20 +678,20 @@ class HaierModbusConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             await self.async_set_unique_id(f"serial:{user_input[CONF_SERIAL_PORT]}")
             self._abort_if_unique_id_configured()
             settings = {CONF_CONNECTION_TYPE: CONNECTION_SERIAL, **user_input}
-            ok = await _test_connection(
+            if _proxy_unsupported(user_input[CONF_SERIAL_PORT]):
+                errors["base"] = "serial_proxy_unsupported"
+            elif not await _test_connection(
                 connection_settings({}, settings),
                 user_input.get(CONF_SLAVE, DEFAULT_SLAVE),
-            )
-            if not ok:
+            ):
                 errors["base"] = "cannot_connect_serial"
             else:
                 self._data = settings
                 return await self.async_step_cop()
 
-        ports = await self.hass.async_add_executor_job(_list_serial_ports)
         schema = vol.Schema(
             {
-                vol.Required(CONF_SERIAL_PORT): _serial_port_selector(ports),
+                vol.Required(CONF_SERIAL_PORT): await _serial_port_selector(self.hass),
                 vol.Required(CONF_BAUDRATE, default=str(DEFAULT_BAUDRATE)): _BAUDRATE,
                 vol.Required(CONF_SLAVE, default=DEFAULT_SLAVE): int,
                 vol.Required(CONF_MODEL, default=DEFAULT_MODEL_KEY): _MODEL,
@@ -846,12 +864,10 @@ class HaierModbusOptionsFlow(config_entries.OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.ConfigFlowResult:
         errors: dict[str, str] = {}
-        ports = await self.hass.async_add_executor_job(_list_serial_ports)
         cur_port = self._cur(CONF_SERIAL_PORT, "")
-        if cur_port and cur_port not in ports:
-            ports = [cur_port, *ports]
+        port_selector = await _serial_port_selector(self.hass, cur_port)
         schema = vol.Schema({
-            vol.Optional(CONF_SERIAL_PORT, default=cur_port): _serial_port_selector(ports),
+            vol.Optional(CONF_SERIAL_PORT, default=cur_port): port_selector,
             vol.Optional(CONF_BAUDRATE,
                          default=str(self._cur(CONF_BAUDRATE, DEFAULT_BAUDRATE))): _BAUDRATE,
             **self._device_fields(),
@@ -860,10 +876,11 @@ class HaierModbusOptionsFlow(config_entries.OptionsFlow):
             values = {k: v for k, v in user_input.items() if v not in ("", None)}
             if CONF_BAUDRATE in values:
                 values[CONF_BAUDRATE] = int(values[CONF_BAUDRATE])
-            if not connection_settings(
-                {**values, CONF_CONNECTION_TYPE: CONNECTION_SERIAL}, self.config_entry.data
-            )[CONF_SERIAL_PORT]:
+            port = connection_settings(values, self.config_entry.data)[CONF_SERIAL_PORT]
+            if not port:
                 errors["base"] = "serial_port_required"
+            elif _proxy_unsupported(port):
+                errors["base"] = "serial_proxy_unsupported"
             else:
                 return self._save(
                     schema.extend({vol.Optional(CONF_CONNECTION_TYPE): str}),

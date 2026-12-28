@@ -29,9 +29,14 @@ class _Stub(types.ModuleType):
         return MagicMock()
 
 
+_STUBBED = {"homeassistant", "voluptuous"}
+if importlib.util.find_spec("pymodbus") is None:   # sonst echt, für test_modbus_client
+    _STUBBED.add("pymodbus")
+
+
 class _Finder:
     def find_spec(self, name, path=None, target=None):
-        if name.split(".")[0] in ("homeassistant", "pymodbus", "voluptuous"):
+        if name.split(".")[0] in _STUBBED:
             return importlib.util.spec_from_loader(name, self)
         return None
 

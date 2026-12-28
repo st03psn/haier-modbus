@@ -13,7 +13,8 @@ Doku und Commits: **Deutsch**.
 ```
 custom_components/haier_modbus/
   coordinator.py   Block-Read (Reg 1..90) je Intervall + Schreibzugriffe; hält die Controller
-  modbus_client.py Client je Verbindungsart (TCP-Konverter / seriell RTU) + Slave-ID-Parametername
+  modbus_client.py Client je Verbindungsart (TCP-Konverter / seriell RTU / serielle URL über serialx,
+                   z. B. ESPHome Serial Proxy) + Slave-ID-Parametername
   pv.py            PV-Überschuss-Regelung (nur Coordinator-Modus) – 2 Schichten
   emergency.py     Notfall-Nachheizung ECO→AUTO bei kritischer Wassertemperatur
   legionella.py    Legionellen-Watchdog (periodische thermische Desinfektion)
@@ -139,7 +140,8 @@ Diese Punkte haben in der Vergangenheit reale Fehler verursacht:
 ## Testen
 
 CI fährt nur `hassfest` + HACS-Validierung. Die Regelung (`pv.py`, `emergency.py`) wird lokal in
-`tests/` simuliert: echte Logik, gestubbtes HA, einfaches Gerätemodell.
+`tests/` simuliert: echte Logik, gestubbtes HA, einfaches Gerätemodell. `test_modbus_client.py`
+braucht `pip install pymodbus serialx` und wird sonst übersprungen.
 Vor jedem Commit mindestens:
 
 ```bash
