@@ -16,7 +16,17 @@ Nennenswerte Änderungen dieser Integration. Format lose nach
   Portliste. ESPHome-Ports stehen dort mit Namen, freie Eingabe bleibt möglich.
 - Andere serielle Adressen (`socket://`, `rfc2217://`) laufen dort ebenfalls über die neue
   Bibliothek `serialx`. Direkt angeschlossene USB-Adapter und TCP-Konverter sind unverändert.
-- Getestet wird das seit der Vorabversion 2.5.0b1. Der Besuchsmodus aus 2.6.0 ist jetzt mit dabei.
+- Getestet wird das seit der Vorabversion 2.5.0b1. Der Besuchsmodus aus 2.6.0 und 2.6.1 ist mit dabei.
+
+## [2.6.1] - 2026-12-30
+
+- **Besuchsmodus:** Der Sollwert geht jetzt direkt auf die Besuchstemperatur statt zum Starten immer
+  auf 65 °C. Die 65 °C stellt die Integration nur noch ein, wenn der Speicher unten schon kalt, oben
+  aber noch zu warm für den Start ist, z. B. nach dem Duschen. Geheizt wird wie bisher nur bis zur
+  Besuchstemperatur.
+- **Untergrenze:** Mit PV-Modus lässt sich die Besuchstemperatur nicht mehr unter die
+  Normal-Zieltemperatur stellen. Liegt sie schon darunter, gilt die Normal-Zieltemperatur, und die
+  Anzeige zeigt das auch so.
 
 ## [2.6.0] - 2026-12-30
 

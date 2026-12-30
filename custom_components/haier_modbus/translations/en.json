@@ -261,7 +261,7 @@
           "visit_notify": "Send a message to"
         },
         "data_description": {
-          "visit_temp": "Reheating starts once the water is 5 °C below. 65 °C at most, the heat pump cannot reach more on its own. Scald hazard: fit a thermostatic mixing valve from 60 °C.",
+          "visit_temp": "Reheating starts once the water is 5 °C below. Not below the normal target temperature (with a PV mode) and 65 °C at most, the heat pump cannot reach more on its own. Scald hazard: fit a thermostatic mixing valve from 60 °C.",
           "visit_heater": "If the temperature drops to the critical temperature of the emergency heating (set under Protection) although the heat pump is running, the electric heater helps until it is 5 °C above.",
           "visit_notify": "Reports when the electric heater starts to help and when it is off again, e.g. to the companion app on your phone. Without a selection the message only appears in Home Assistant."
         }

@@ -6,10 +6,10 @@ Besuchstemperatur, auch mit Netzstrom. Unabhängig vom PV-Modus.
 **Heizen (nur Verdichter):**
 - Nachgeheizt wird ab ``_REHEAT_K`` unter der Besuchstemperatur, zu Beginn und nach einer
   geänderten Besuchstemperatur schon ab ``_START_K``.
-- Zum Starten steht der Sollwert auf ``WP_MAX_TEMP``: Das Gerät startet erst, wenn Tank oben
-  5 K unter dem Sollwert liegt. Mit 60 °C bliebe es nach dem Duschen aus, solange der Speicher
-  oben noch warm ist (s. docs/geraete-grenzen.md). Ist die Besuchstemperatur erreicht (Reg 7),
-  geht der Sollwert auf sie zurück.
+- Der Sollwert ist die Besuchstemperatur. Ausnahme (``_setpoint``): Das Gerät startet erst, wenn
+  Tank oben 5 K unter dem Sollwert liegt (s. docs/geraete-grenzen.md). Ist es unten schon kalt,
+  oben aber noch zu warm dafür, steht der Sollwert für diesen Lauf auf ``WP_MAX_TEMP``, bis die
+  Besuchstemperatur erreicht ist (Reg 7).
 - Modus durchgehend AUTO. Damit löst die Notheizung nicht aus (sie wartet auf ECO).
 
 **Heizstab-Hilfe (abschaltbar, ``visit_heater``):** Fällt die Temperatur trotzdem auf die
@@ -59,6 +59,7 @@ from .const import (
     MODE_AUTO,
     MODE_ECO,
     PV_MODE_COORDINATOR,
+    PV_MODE_OFF,
     REG_FUNCTION,
     REG_MODE,
     REG_SET_TEMP,
@@ -67,6 +68,7 @@ from .const import (
     REG_WATER_TEMP,
     SET_TEMP_MIN,
     STATUS_HEATPUMP,
+    VISIT_TEMP_MIN,
     WP_MAX_TEMP,
     localized_title,
 )
@@ -75,6 +77,7 @@ _LOGGER = logging.getLogger(__name__)
 
 _STORAGE_VERSION = 1
 _REHEAT_K = 5        # so weit darf das Wasser unter die Besuchstemperatur fallen
+_DEVICE_START_K = 5  # so weit muss Tank oben unter dem Sollwert liegen, damit das Gerät startet
 _START_K = 2         # Mindestdefizit zu Beginn; darunter lohnt kein Verdichterstart
 _HEATER_SPAN_K = 5   # Heizstab aus bei Notfall-Schwelle + 5 K
 
@@ -90,6 +93,29 @@ _NOTIFY_TEXT = {
         "off": "Visit mode: the electric heater is off again, the hot water is at {temp} °C.",
     },
 }
+
+
+# --- Besuchstemperatur -------------------------------------------------------
+def _base(o: dict) -> int:
+    """Normal-Zieltemperatur, begrenzt auf das, was der Verdichter schafft."""
+    base = int(o.get(CONF_PV_TEMP_BASE, DEFAULT_PV_TEMP_BASE))
+    return min(max(base, SET_TEMP_MIN), WP_MAX_TEMP)
+
+
+def temp_min(o: dict) -> int:
+    """Kleinste einstellbare Besuchstemperatur: nie unter Normal.
+
+    Ohne PV-Modus gibt es keine Normal-Zieltemperatur; dort begrenzt ``_hold`` auf den Sollwert
+    von vor dem Besuch.
+    """
+    if o.get(CONF_PV_MODE, PV_MODE_OFF) == PV_MODE_OFF:
+        return VISIT_TEMP_MIN
+    return max(VISIT_TEMP_MIN, _base(o))
+
+
+def temp(o: dict) -> int:
+    """Eingestellte Besuchstemperatur; steigt mit, wenn Normal später höher gestellt wird."""
+    return min(max(int(o.get(CONF_VISIT_TEMP, DEFAULT_VISIT_TEMP)), temp_min(o)), WP_MAX_TEMP)
 
 
 # --- Zeitraum (reine Funktionen: Optionen -> geänderte Optionen) -------------
@@ -225,15 +251,10 @@ class VisitController:
         self._saved_setpoint, self._saved_mode = int(setpoint), int(mode)
         await self._save_store()
 
-    @staticmethod
-    def _base(o: dict) -> int:
-        base = int(o.get(CONF_PV_TEMP_BASE, DEFAULT_PV_TEMP_BASE))
-        return min(max(base, SET_TEMP_MIN), WP_MAX_TEMP)
-
     def _return_to(self, o: dict) -> tuple[int, int]:
         """(Sollwert, Modus) nach dem Besuch."""
         if o.get(CONF_PV_MODE) == PV_MODE_COORDINATOR or self._saved_setpoint is None:
-            return self._base(o), MODE_ECO
+            return _base(o), MODE_ECO
         return int(self._saved_setpoint), int(self._saved_mode)
 
     async def async_evaluate(self, coordinator, data: dict[int, int], now=None) -> None:
@@ -270,7 +291,7 @@ class VisitController:
         if in_period and not self.active:
             if o.get(CONF_PV_MODE) == PV_MODE_COORDINATOR:
                 # Nicht der Registerwert: Der kann gerade die Erhöht-Stufe sein.
-                self._saved_setpoint, self._saved_mode = self._base(o), MODE_ECO
+                self._saved_setpoint, self._saved_mode = _base(o), MODE_ECO
             else:
                 # Forciert die Notheizung gerade, ist ECO der wahre Ausgangsmodus.
                 self._saved_setpoint = int(setpoint)
@@ -288,9 +309,9 @@ class VisitController:
     async def _hold(self, coordinator, o: dict, data: dict[int, int], start, end) -> None:
         """Im Besuch: Temperatur halten, bei Bedarf mit Heizstab."""
         water = data[REG_WATER_TEMP]
-        target = min(max(int(o.get(CONF_VISIT_TEMP, DEFAULT_VISIT_TEMP)),
-                         self._return_to(o)[0], SET_TEMP_MIN), WP_MAX_TEMP)
-        heating = self._heating
+        target = min(max(temp(o), self._return_to(o)[0]), WP_MAX_TEMP)
+        running = bool((data.get(REG_STATUS) or 0) & STATUS_HEATPUMP)
+        heating = was_heating = self._heating
         if target != self._target:
             heating = water <= target - _START_K
         elif water >= target:
@@ -300,24 +321,38 @@ class VisitController:
         if (heating, target) != (self._heating, self._target):
             self._heating, self._target = heating, target
             await self._save_store()
-        await self._write(coordinator, data, WP_MAX_TEMP if heating else target, MODE_AUTO)
+        setpoint = self._setpoint(data, target, running, was_heating) if heating else target
+        await self._write(coordinator, data, setpoint, MODE_AUTO)
 
-        temp = water
+        sensed = water
         if (o.get(CONF_EMERGENCY_SENSOR, DEFAULT_EMERGENCY_SENSOR) == EMERGENCY_SENSOR_TOP
                 and data.get(REG_TANK_TOP) is not None):
-            temp = data[REG_TANK_TOP]
+            sensed = data[REG_TANK_TOP]
         # Geklemmt, damit eine hohe Notfall-Schwelle den Heizstab nicht dauernd anlässt.
         critical = min(float(o.get(CONF_EMERGENCY_CRITICAL, DEFAULT_EMERGENCY_CRITICAL)),
                        target - _HEATER_SPAN_K)
         limit = critical + _HEATER_SPAN_K
         want = bool(o.get(CONF_VISIT_HEATER, DEFAULT_VISIT_HEATER)) and (
-            temp <= critical or (self.heater_owned and temp < limit))
-        await self._set_heater(coordinator, data, want, temp, limit)
+            sensed <= critical or (self.heater_owned and sensed < limit))
+        await self._set_heater(coordinator, data, want, sensed, limit)
 
-        running = bool((data.get(REG_STATUS) or 0) & STATUS_HEATPUMP)
         state = ("heater" if self.heater_owned else "heating" if running
                  else "waiting" if heating else "ready")
         self._set_status(state, start, end, water, target)
+
+    @staticmethod
+    def _setpoint(data: dict[int, int], target: int, running: bool, was_heating: bool) -> int:
+        """Sollwert zum Nachheizen: Besuchstemperatur, sonst ``WP_MAX_TEMP`` als Starthilfe.
+
+        Einmal gesetzt (oder aus einem laufenden PV-Zyklus übernommen) bleibt die Starthilfe bis
+        zum Ende des Laufs: Ob der Verdichter ein Absenken im Lauf übersteht, ist nicht gemessen.
+        """
+        if data[REG_SET_TEMP] == WP_MAX_TEMP and (running or was_heating):
+            return WP_MAX_TEMP
+        top = data.get(REG_TANK_TOP)
+        if not running and (top is None or top > target - _DEVICE_START_K):
+            return WP_MAX_TEMP
+        return target
 
     async def _finish(self, coordinator, o: dict, data: dict[int, int], now, start, end) -> None:
         """Besuch vorbei: laufenden Zyklus abschließen, dann alten Stand wiederherstellen."""

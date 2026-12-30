@@ -2,7 +2,7 @@
 
 HA-Module sind gestubbt, das Gerät ist ein einfaches Zwei-Zonen-Modell mit dem
 gemessenen Verhalten (Dez. 2026, s. docs/geraete-grenzen.md): ECO startet ab 10 Uhr bei
-oben ≤ Soll − 5 K, AUTO läuft nach 3,5 min an, Zurückschalten auf ECO stoppt den Lauf.
+oben ≤ Soll − 5 K, AUTO zu jeder Zeit und nach 3,5 min, Zurückschalten auf ECO stoppt den Lauf.
 
 Aufruf: ``python -m unittest discover tests``
 """
@@ -163,10 +163,8 @@ class Sim:
                 self.on = False
                 self.runs[-1]["end"], self.runs[-1]["water"] = self.now, self.water
         else:
-            if mode == C.MODE_AUTO:
-                want = int(self.water) <= setp - 2
-            else:
-                want = self.eco_start and 10 <= h < 18 and int(self.top) <= setp - 5
+            want = int(self.top) <= setp - 5 and (
+                mode == C.MODE_AUTO or (self.eco_start and 10 <= h < 18))
             if not want or not self.compressor:
                 self._want_since = None
             elif self._want_since is None:
@@ -376,7 +374,9 @@ class Tagesziel(unittest.TestCase):
         self.assertEqual((s.reg[C.REG_SET_TEMP], s.reg[C.REG_MODE]), (50, C.MODE_ECO))
 
     def test_24_erhoeht_nicht_ueber_normal(self):
-        s = Sim(**{C.CONF_PV_TEMP_NORMAL: 50}).run("18:00")
+        """Verdrehte Werte: ohne höheren Sollwert startet das Gerät erst bei oben ≤ 45 °C."""
+        s = Sim(top=45.5, bottom=42, eco_start=False,
+                **{C.CONF_PV_TEMP_NORMAL: 50}).run("18:00")
         self.assertEqual(len(s.runs), 1)
         self.assertGreaterEqual(s.runs[0]["water"], 50)
         self.assertEqual(s.reg[C.REG_MODE], C.MODE_ECO)
