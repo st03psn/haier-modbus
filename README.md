@@ -230,8 +230,9 @@ gebaut, dass die Wärmepumpe nicht **taktet** (kurze Nachmittags-Kaltstarts) und
   - Reicht die Sonne nicht, startet sie rechtzeitig zur Frist (`pv_goal_deadline`, Vorgabe
     15:00), notfalls mit Netzstrom. Den spätesten Zeitpunkt berechnet sie aus dem fehlenden
     Temperaturhub und der angenommenen Aufheizrate (`pv_goal_rate`, Vorgabe 2,5 K/h).
-  - Während des Laufs steht der Sollwert auf **Erhöht** (z. B. 65 °C), weil das Gerät sonst bei
-    noch warmem oberen Fühler nicht startet. Ohne Überschuss endet der Lauf trotzdem bei der
+  - Ist der Speicher oben noch warm, steht der Sollwert während des Laufs auf **Erhöht** (z. B.
+    65 °C), weil das Gerät sonst nicht startet. Liegt er oben schon 5 °C unter der
+    Normal-Zieltemperatur, startet der Lauf direkt mit dieser (ab v2.8.1). Ohne Überschuss endet der Lauf trotzdem bei der
     Normal-Zieltemperatur; das Dashboard zeigt „Tagesziel: heizt bis 50 °C“.
   - Danach gilt wieder die normale Regelung mit Akku-Vorrang. Das Tagesziel ersetzt den
     Morgen-Start; dessen Uhrzeit bleibt der Tagesbeginn. Wer den Sollwert von Hand ändert,
@@ -586,8 +587,9 @@ precedence over the electric heater**:
   - Without enough sun it starts in time for the deadline (`pv_goal_deadline`, default 15:00),
     if necessary with grid power. The latest start is derived from the missing temperature rise
     and the assumed heat-up rate (`pv_goal_rate`, default 2.5 K/h).
-  - During the run the setpoint is at **elevated** (e.g. 65 °C), because otherwise the unit does
-    not start while the upper sensor is still warm. Without surplus the run still ends at the
+  - While the top of the tank is still warm, the setpoint is at **elevated** (e.g. 65 °C) during
+    the run, because otherwise the unit does not start. If the top is already 5 °C below the
+    normal target, the run starts directly with the normal target (since v2.8.1). Without surplus the run still ends at the
     normal target; the dashboard shows “Daily goal: heating to 50 °C”.
   - Afterwards the regular control with battery priority applies. The goal replaces the morning
     start, whose time remains the beginning of the day. Changing the setpoint by hand suspends

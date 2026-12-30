@@ -5,6 +5,21 @@ Nennenswerte Änderungen dieser Integration. Format lose nach
 1. Stelle**, **Feature = 2. Stelle**, **Bugfix/Verfeinerung = 3. Stelle**. Vollständige Notizen auch in den
 [GitHub-Releases](https://github.com/st03psn/haier-modbus/releases).
 
+## [2.8.1] - 2026-12-30
+
+**Tagesziel startet ohne Umweg über 65 °C, wenn das Gerät das zulässt.**
+
+- Liegt „Tank oben“ schon 5 °C unter der Normal-Zieltemperatur, startet der Lauf für das Tagesziel
+  direkt mit dieser, wie im Besuchsmodus seit 2.6.1. Bisher stand der Sollwert dafür immer auf der
+  erhöhten Zieltemperatur (z. B. 65 °C).
+- Ist der Speicher oben noch wärmer, bleibt es bei der erhöhten Zieltemperatur als Starthilfe, weil
+  das Gerät sonst nicht startet. Das ist der häufigere Fall: Bei kühlem oberen Bereich startet das
+  Gerät ab 10 Uhr meist schon von selbst. Läuft das Gerät beim direkten Start nicht
+  innerhalb von 10 Minuten an, folgt sofort die Starthilfe.
+- Ziel und Ende des Laufs sind unverändert, ebenso die Erhöhung bei PV-Überschuss.
+- **Behoben:** Wurde der PV-Modus während eines solchen Laufs abgeschaltet, konnte das Gerät in AUTO
+  stehen bleiben.
+
 ## [2.8.0] - 2026-12-30
 
 **Heizstab automatisch nur noch mit PV-Überschuss.**

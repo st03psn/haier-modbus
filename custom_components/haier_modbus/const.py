@@ -526,6 +526,10 @@ SET_TEMP_MAX: Final = 75
 # Belege: docs/geraete-grenzen.md
 WP_MAX_TEMP: Final = 65
 
+# So weit muss Tank oben (Reg 8) unter dem Sollwert liegen, damit das Gerät startet – in ECO wie
+# in AUTO gemessen, s. docs/geraete-grenzen.md („Startverhalten“).
+DEVICE_START_K: Final = 5
+
 # --- Energie-/Wärmeregister (kWh) -----------------------------------------
 # Jeder Block: 7 Tageswerte + 12 Monatswerte + 5 Jahreswerte.
 # "dieses Jahr" = letztes Register des jeweiligen Blocks.
