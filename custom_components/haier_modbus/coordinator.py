@@ -67,6 +67,7 @@ from .modbus_client import (
     unit_kwargs,
 )
 from .pv import PvController
+from .visit import VisitController
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -139,6 +140,7 @@ class HaierModbusCoordinator(DataUpdateCoordinator[dict[int, int]]):
         self.heat_factor_learned: float | None = None
         self.pv = PvController(hass)
         self.legionella = LegionellaController(hass)
+        self.visit = VisitController(hass)
         self.emergency = EmergencyController(hass)
         self._last_save = None
         self._seed_done = False
@@ -295,18 +297,19 @@ class HaierModbusCoordinator(DataUpdateCoordinator[dict[int, int]]):
             raise UpdateFailed(str(err)) from err
 
     async def _run_controllers(self, data: dict[int, int], now=None) -> None:
-        """Legionellen-Schutz, PV-Leiter, Notheizung – in dieser Rangfolge (AP4).
+        """Legionellen-Schutz, Besuchsmodus, PV-Leiter, Notheizung – in dieser Reihenfolge.
 
-        Hat Legionellen einen Lauf aktiv, besitzt sie Sollwert/Modus und PV/
-        Notheizung treten zurück. Ein einzelnes ``now`` für den gesamten Poll
-        (statt jeder Controller ruft ``dt_util.now()`` selbst auf): sonst könnten
-        die drei Controller an einer Tagesgrenze unterschiedliche Zeitpunkte sehen.
+        Hat Legionellen einen Lauf aktiv, besitzt sie Sollwert/Modus und die übrigen
+        treten zurück; im Besuchsmodus gilt dasselbe für PV und Notheizung.
+        Ein einzelnes ``now`` für den gesamten Poll (statt jeder Controller ruft ``dt_util.now()`` selbst auf): sonst könnten
+        die Controller an einer Tagesgrenze unterschiedliche Zeitpunkte sehen.
         Eigene Methode (T3), damit die Rangfolge isoliert von Modbus-Read/Energie-
         Buchhaltung simulierbar ist – bislang nur über den ganzen Coordinator
         erreichbar.
         """
         now = now or dt_util.now()
         await self.legionella.async_evaluate(self, data, now)
+        await self.visit.async_evaluate(self, data, now)
         await self.pv.async_evaluate(self, data, now)
         await self.emergency.async_evaluate(self, data)
 
@@ -503,6 +506,12 @@ class HaierModbusCoordinator(DataUpdateCoordinator[dict[int, int]]):
         if self._last_save is None or (now - self._last_save).total_seconds() >= _SAVE_INTERVAL_S:
             self._last_save = now
             await self.energy.async_save()
+
+    def set_options(self, changes: dict) -> None:
+        """Optionen ändern (Laufzeit-Keys aus ``LIVE_OPTION_KEYS``, daher ohne Reload)."""
+        self.hass.config_entries.async_update_entry(
+            self.entry, options={**self.entry.options, **changes}
+        )
 
     async def async_write_register(self, address: int, value: int) -> None:
         """Einzelregister schreiben und danach sofort aktualisieren."""

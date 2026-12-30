@@ -178,6 +178,7 @@
           "connection": "Verbindung & Gerät",
           "energy": "Energie & COP",
           "pv_mode": "PV-Überschuss",
+          "visit": "Besuchsmodus",
           "protection": "Schutzfunktionen",
           "dashboard": "Dashboard"
         }
@@ -249,6 +250,20 @@
           "pv_mode": "PV-Modus"
         },
         "data_description": {}
+      },
+      "visit": {
+        "title": "Besuchsmodus",
+        "description": "Hält den Speicher für einen Zeitraum rund um die Uhr auf einer höheren Temperatur, auch mit Netzstrom. Zeitraum und Schalter findest du auf der Geräteseite und im Dashboard.",
+        "data": {
+          "visit_temp": "Besuchstemperatur (°C)",
+          "visit_heater": "Heizstab-Hilfe, wenn das Warmwasser knapp wird",
+          "visit_notify": "Nachricht senden an"
+        },
+        "data_description": {
+          "visit_temp": "Nachgeheizt wird, sobald das Wasser 5 °C darunter liegt. Höchstens 65 °C, mehr schafft die Wärmepumpe nicht allein. Verbrühgefahr: ab 60 °C ein thermostatisches Mischventil vorsehen.",
+          "visit_heater": "Fällt die Temperatur trotz laufender Wärmepumpe auf die kritische Temperatur der Notheizung (unter Schutzfunktionen einstellbar), hilft der Heizstab mit, bis sie 5 °C darüber liegt.",
+          "visit_notify": "Meldet, wenn der Heizstab zu helfen beginnt und wenn er wieder aus ist, z. B. an die Companion-App deines Telefons. Ohne Auswahl erscheint die Meldung nur in Home Assistant."
+        }
       },
       "protection": {
         "title": "Schutzfunktionen",
@@ -540,7 +555,8 @@
           "priority_lock": "Vorrang: Sperre aktiv",
           "priority_sensor": "Vorrang: Akku-Sensor fehlt",
           "goal_open": "Tagesziel: offen",
-          "goal_heat": "Tagesziel: heizt"
+          "goal_heat": "Tagesziel: heizt",
+          "visit": "Besuchsmodus aktiv"
         }
       },
       "link_status": {
@@ -572,6 +588,20 @@
       },
       "clock_drift": {
         "name": "Uhr-Abweichung"
+      },
+      "visit_status": {
+        "name": "Besuchsmodus Status",
+        "state": {
+          "off": "Aus",
+          "draft": "Eingetragen, noch aus",
+          "planned": "Geplant",
+          "waiting": "Startet gleich",
+          "heating": "Heizt",
+          "ready": "Bereit",
+          "heater": "Heizstab hilft mit",
+          "paused": "Pausiert (Legionellen-Lauf)",
+          "ending": "Endet"
+        }
       }
     },
     "binary_sensor": {
@@ -656,6 +686,12 @@
       },
       "pv_goal_enabled": {
         "name": "PV Tagesziel Warmwasser"
+      },
+      "visit_enabled": {
+        "name": "Besuchsmodus"
+      },
+      "visit_heater": {
+        "name": "Besuch Heizstab-Hilfe"
       }
     },
     "number": {
@@ -721,6 +757,12 @@
       },
       "pv_battery_soc_limit": {
         "name": "PV Akku-Vorrang bis Ladestand"
+      },
+      "visit_temp": {
+        "name": "Besuch Temperatur"
+      },
+      "visit_days": {
+        "name": "Besuch Dauer"
       }
     },
     "time": {
@@ -745,6 +787,14 @@
       },
       "dashboard_promote": {
         "name": "Vergleichs-Dashboard übernehmen"
+      }
+    },
+    "datetime": {
+      "visit_start": {
+        "name": "Besuch Beginn"
+      },
+      "visit_end": {
+        "name": "Besuch Ende"
       }
     }
   },
@@ -816,6 +866,14 @@
           "compare_created": "Vergleichs-Dashboard „Haier BWWP (neu)“ angelegt – du findest es in der Seitenleiste. Zum Übernehmen diesen Hinweis später erneut öffnen."
         }
       }
+    }
+  },
+  "exceptions": {
+    "visit_end_before_start": {
+      "message": "Das Ende des Besuchs muss nach dem Beginn liegen."
+    },
+    "visit_end_past": {
+      "message": "Das Ende des Besuchs liegt in der Vergangenheit. Zum Beenden den Schalter „Besuchsmodus“ ausschalten."
     }
   }
 }

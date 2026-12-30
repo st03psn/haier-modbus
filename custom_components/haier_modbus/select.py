@@ -202,7 +202,20 @@ class HaierPvProgramSelect(HaierModbusEntity, RestoreEntity, SelectEntity):
         # ``pv._apply_heater`` verweigert unter derselben Bedingung ebenfalls.
         func = self._regs.get(REG_FUNCTION)
         ok = True
-        if option == PV_PROGRAM_GRUND:
+        visit = self.coordinator.visit
+        if visit.active:
+            # Der Besuchsmodus besitzt Sollwert und Modus: Programm für danach merken. Das
+            # Boost-Bit folgt dem HEMS weiter, außer die Heizstab-Hilfe hat es gesetzt.
+            grund = option == PV_PROGRAM_GRUND
+            await visit.remember(base if grund else normal, MODE_ECO if grund else MODE_AUTO)
+            if func is None:
+                ok = False
+            elif option == PV_PROGRAM_BOOST:
+                if not func & BIT_BOOST:
+                    ok = await self.coordinator.write_value(REG_FUNCTION, func | BIT_BOOST)
+            elif func & BIT_BOOST and not visit.heater_owned:
+                ok = await self.coordinator.write_value(REG_FUNCTION, func & ~BIT_BOOST)
+        elif option == PV_PROGRAM_GRUND:
             ok &= await self.coordinator.write_value(REG_MODE, MODE_ECO)
             ok &= await self.coordinator.write_value(REG_SET_TEMP, base)
             if func is None:

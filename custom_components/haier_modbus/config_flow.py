@@ -85,6 +85,9 @@ from .const import (
     CONF_SCAN_INTERVAL,
     CONF_SERIAL_PORT,
     CONF_SLAVE,
+    CONF_VISIT_HEATER,
+    CONF_VISIT_NOTIFY,
+    CONF_VISIT_TEMP,
     CONNECTION_SERIAL,
     CONNECTION_TCP,
     DEFAULT_AMBIENT_OFFSET,
@@ -135,6 +138,8 @@ from .const import (
     DEFAULT_PV_TEMP_NORMAL,
     DEFAULT_SCAN_INTERVAL,
     DEFAULT_SLAVE,
+    DEFAULT_VISIT_HEATER,
+    DEFAULT_VISIT_TEMP,
     DOMAIN,
     EMERGENCY_MODE_AUTO,
     EMERGENCY_MODE_ELEC,
@@ -147,6 +152,7 @@ from .const import (
     READ_START,
     SET_TEMP_MAX,
     SET_TEMP_MIN,
+    VISIT_TEMP_MIN,
     WP_MAX_TEMP,
     localized_title,
 )
@@ -263,6 +269,11 @@ _TEMP = selector.NumberSelector(
 # vorgesehen ist. Nur die Boost-Zieltemperatur darf bis SET_TEMP_MAX (mit Heizstab).
 _TEMP_WP = selector.NumberSelector(
     selector.NumberSelectorConfig(min=SET_TEMP_MIN, max=WP_MAX_TEMP, step=1,
+                                  unit_of_measurement="°C", mode=selector.NumberSelectorMode.SLIDER)
+)
+# Besuchstemperatur: wie die Number-Entität (number.py).
+_TEMP_VISIT = selector.NumberSelector(
+    selector.NumberSelectorConfig(min=VISIT_TEMP_MIN, max=WP_MAX_TEMP, step=1,
                                   unit_of_measurement="°C", mode=selector.NumberSelectorMode.SLIDER)
 )
 _OFFSET = selector.NumberSelector(
@@ -540,6 +551,18 @@ def _pv_coordinator_error(merged: dict[str, Any]) -> str | None:
 _BY_ID_DIR = "/dev/serial/by-id"
 
 
+def _notify_selector(hass):
+    """Benachrichtigungsziele: ``notify``-Dienste (Companion-App) und ``notify``-Entitäten."""
+    services = hass.services.async_services_for_domain("notify")
+    targets = {f"notify.{name}" for name in services
+               if name not in ("send_message", "persistent_notification", "notify")}
+    targets.update(hass.states.async_entity_ids("notify"))
+    return selector.SelectSelector(selector.SelectSelectorConfig(
+        options=sorted(targets), multiple=True, custom_value=True,
+        mode=selector.SelectSelectorMode.DROPDOWN,
+    ))
+
+
 def _list_serial_ports() -> list[str]:
     """Serielle Ports zur Auswahl (blockierend -> im Executor aufrufen).
 
@@ -756,7 +779,7 @@ class HaierModbusConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 
 class HaierModbusOptionsFlow(config_entries.OptionsFlow):
-    """Optionen als Menü: Verbindung · Energie & COP · PV · Schutzfunktionen · Dashboard.
+    """Optionen als Menü: Verbindung · Energie & COP · PV · Besuchsmodus · Schutz · Dashboard.
 
     Jeder Bereich speichert nur seine eigenen Felder und übernimmt alle übrigen
     Optionen unverändert (``_save``). Leere Felder entfernen den Wert (z. B. eine
@@ -788,7 +811,7 @@ class HaierModbusOptionsFlow(config_entries.OptionsFlow):
     ) -> config_entries.ConfigFlowResult:
         return self.async_show_menu(
             step_id="init",
-            menu_options=["connection", "energy", "pv_mode", "protection", "dashboard"],
+            menu_options=["connection", "energy", "pv_mode", "visit", "protection", "dashboard"],
         )
 
     def _device_fields(self) -> dict:
@@ -890,6 +913,25 @@ class HaierModbusOptionsFlow(config_entries.OptionsFlow):
         if user_input is not None:
             return self._save(schema, {k: v for k, v in user_input.items() if v not in ("", None)})
         return self.async_show_form(step_id="protection", data_schema=schema)
+
+    async def async_step_visit(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Besuchsmodus: Einstellungen, die von Besuch zu Besuch gleich bleiben.
+
+        Zeitraum und Ein/Aus stehen auf der Geräteseite und im Dashboard.
+        """
+        o = self.config_entry.options
+        schema = vol.Schema({
+            vol.Optional(CONF_VISIT_TEMP, default=o.get(CONF_VISIT_TEMP, DEFAULT_VISIT_TEMP)): _TEMP_VISIT,
+            vol.Optional(CONF_VISIT_HEATER,
+                         default=o.get(CONF_VISIT_HEATER, DEFAULT_VISIT_HEATER)): bool,
+            vol.Optional(CONF_VISIT_NOTIFY, default=list(o.get(CONF_VISIT_NOTIFY) or [])):
+                _notify_selector(self.hass),
+        })
+        if user_input is not None:
+            return self._save(schema, user_input)
+        return self.async_show_form(step_id="visit", data_schema=schema)
 
     async def async_step_dashboard(
         self, user_input: dict[str, Any] | None = None
