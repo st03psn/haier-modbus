@@ -54,7 +54,7 @@ _TEXT: dict[str, dict[str, str]] = {
         "cop_note": "Wärme geschätzt: Geräteregister ×",
         "visit": "Besuch", "visit_mode": "Besuchsmodus", "visit_temp": "Temperatur",
         "visit_days": "Dauer (Tage)", "visit_start": "Beginn", "visit_end": "Ende",
-        "visit_heater": "Heizstab-Hilfe",
+        "visit_heater": "Heizstab bei PV",
     },
     "en": {
         "view": "Hot water", "tank": "Tank", "operation": "Operation",
@@ -86,7 +86,7 @@ _TEXT: dict[str, dict[str, str]] = {
         "cop_note": "Heat estimated: device register ×",
         "visit": "Visit", "visit_mode": "Visit mode", "visit_temp": "Temperature",
         "visit_days": "Duration (days)", "visit_start": "Start", "visit_end": "End",
-        "visit_heater": "Heater help",
+        "visit_heater": "Heater on PV",
     },
 }
 
@@ -596,8 +596,11 @@ def _template(with_pv: bool, executor: bool, settings_path: str, tank_js: str) -
     operation += [
         {"type": "heading", "heading": "§visit§", "icon": "mdi:account-group",
          "badges": [{"type": "entity", "entity": "@E:sensor.visit_status@", "color": "teal"}]},
-        _tile("@E:switch.visit_enabled@", "§visit_mode§", color="teal", **half),
-        _tile("@E:switch.visit_heater@", "§visit_heater§", color="orange", **half),
+        *([_tile("@E:switch.visit_enabled@", "§visit_mode§", color="teal", **half),
+           _tile("@E:switch.visit_heater@", "§visit_heater§", color="orange", **half)]
+          if with_pv and not executor else
+          [_tile("@E:switch.visit_enabled@", "§visit_mode§", color="teal",
+                 grid_options={"columns": 12})]),
         _tile("@E:number.visit_temp@", "§visit_temp§", **number),
         _tile("@E:number.visit_days@", "§visit_days§", **number),
         _tile("@E:datetime.visit_start@", "§visit_start§", **half),

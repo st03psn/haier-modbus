@@ -335,7 +335,6 @@ class HaierVisitStatus(HaierModbusEntity, SensorEntity):
             "start": s.get("start"),
             "end": s.get("end"),
             "target_c": s.get("target"),
-            "heater_help": s.get("heater"),
         }
 
 

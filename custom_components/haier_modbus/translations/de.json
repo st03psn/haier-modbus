@@ -256,13 +256,13 @@
         "description": "Hält den Speicher für einen Zeitraum rund um die Uhr auf einer höheren Temperatur, auch mit Netzstrom. Zeitraum und Schalter findest du auf der Geräteseite und im Dashboard.",
         "data": {
           "visit_temp": "Besuchstemperatur (°C)",
-          "visit_heater": "Heizstab-Hilfe, wenn das Warmwasser knapp wird",
+          "visit_heater": "Heizstab bei hohem PV-Überschuss",
           "visit_notify": "Nachricht senden an"
         },
         "data_description": {
           "visit_temp": "Nachgeheizt wird, sobald das Wasser 5 °C darunter liegt. Nicht unter der Normal-Zieltemperatur (mit PV-Modus) und höchstens 65 °C, mehr schafft die Wärmepumpe nicht allein. Verbrühgefahr: ab 60 °C ein thermostatisches Mischventil vorsehen.",
-          "visit_heater": "Fällt die Temperatur trotz laufender Wärmepumpe auf die kritische Temperatur der Notheizung (unter Schutzfunktionen einstellbar), hilft der Heizstab mit, bis sie 5 °C darüber liegt.",
-          "visit_notify": "Meldet, wenn der Heizstab zu helfen beginnt und wenn er wieder aus ist, z. B. an die Companion-App deines Telefons. Ohne Auswahl erscheint die Meldung nur in Home Assistant."
+          "visit_heater": "Im Besuch und während einer Notheizung hilft der Heizstab beim Nachheizen mit, solange der Überschuss über der Boost-Schwelle liegt. Der Hausakku hat Vorrang. Ohne Überschuss schaltet ihn die Integration nicht ein; dafür gibt es den Schalter Boost.",
+          "visit_notify": "Meldet, wenn das Warmwasser im Besuch knapp wird (kritische Temperatur unter Schutzfunktionen) und wenn es wieder warm ist, z. B. an die Companion-App deines Telefons. So kannst du bei Bedarf Boost einschalten. Ohne Auswahl erscheint die Meldung nur in Home Assistant."
         }
       },
       "protection": {
@@ -691,7 +691,7 @@
         "name": "Besuchsmodus"
       },
       "visit_heater": {
-        "name": "Besuch Heizstab-Hilfe"
+        "name": "Heizstab bei PV-Überschuss (Besuch, Notheizung)"
       }
     },
     "number": {

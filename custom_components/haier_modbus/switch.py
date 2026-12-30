@@ -14,6 +14,7 @@ from homeassistant.components.switch import SwitchEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 import homeassistant.util.dt as dt_util
@@ -52,21 +53,21 @@ class OptionSwitch:
     icon: str | None = None
 
 
-# Notheizung/Legionellen-Watchdog/Heizstab-Hilfe im Besuchsmodus: unabhängig vom PV-Modus,
+# Notheizung/Legionellen-Watchdog: unabhängig vom PV-Modus,
 # unconditional angelegt.
 EMERGENCY_LEGIONELLA_SWITCHES: tuple[OptionSwitch, ...] = (
     OptionSwitch(key=CONF_EMERGENCY_ENABLED, default=False, icon="mdi:thermometer-alert"),
     OptionSwitch(key=CONF_LEGIONELLA_ENABLED, default=False, icon="mdi:bacteria-outline"),
-    OptionSwitch(key=CONF_VISIT_HEATER, default=DEFAULT_VISIT_HEATER, icon="mdi:radiator"),
 )
 
-# Morgen-Start und Tagesziel an/aus: nur im Coordinator-Modus relevant (der Executor überlässt den
+# Morgen-Start, Tagesziel und Heizstab bei Überschuss (Besuch/Notheizung) an/aus: nur im Coordinator-Modus relevant (der Executor überlässt den
 # Tagesplan dem HEMS).
 PV_COORDINATOR_SWITCHES: tuple[OptionSwitch, ...] = (
     OptionSwitch(key=CONF_PV_MORNING_ENABLED, default=DEFAULT_PV_MORNING_ENABLED,
                  icon="mdi:weather-sunset-up"),
     OptionSwitch(key=CONF_PV_GOAL_ENABLED, default=DEFAULT_PV_GOAL_ENABLED,
                  icon="mdi:flag-checkered"),
+    OptionSwitch(key=CONF_VISIT_HEATER, default=DEFAULT_VISIT_HEATER, icon="mdi:radiator"),
 )
 
 
@@ -87,6 +88,13 @@ async def async_setup_entry(
     if entry.options.get(CONF_PV_MODE) == PV_MODE_COORDINATOR:
         entities.append(HaierPvBoostOnlyNegativePriceSwitch(coordinator))
         entities += [HaierOptionSwitch(coordinator, d) for d in PV_COORDINATOR_SWITCHES]
+    else:
+        # Bis 2.6.1 gab es diesen Schalter in jedem PV-Modus; ohne ihn bliebe eine Leiche stehen.
+        registry = er.async_get(hass)
+        old = registry.async_get_entity_id(
+            "switch", DOMAIN, f"{entry.entry_id}_{CONF_VISIT_HEATER}")
+        if old:
+            registry.async_remove(old)
     async_add_entities(entities)
 
 
