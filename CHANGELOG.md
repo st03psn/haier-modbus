@@ -17,7 +17,22 @@ Nennenswerte Änderungen dieser Integration. Format lose nach
 - Andere serielle Adressen (`socket://`, `rfc2217://`) laufen dort ebenfalls über die neue
   Bibliothek `serialx`. Direkt angeschlossene USB-Adapter und TCP-Konverter sind unverändert.
 - Getestet wird das seit der Vorabversion 2.5.0b1. Die
-  Neuerungen bis 2.8.0 sind mit dabei. Die Nummer 2.7.0 gab es nur als Vorabversion.
+  Neuerungen bis 2.8.1 sind mit dabei. Die Nummer 2.7.0 gab es nur als Vorabversion.
+
+## [2.8.1] - 2026-12-30
+
+**Tagesziel startet ohne Umweg über 65 °C, wenn das Gerät das zulässt.**
+
+- Liegt „Tank oben“ schon 5 °C unter der Normal-Zieltemperatur, startet der Lauf für das Tagesziel
+  direkt mit dieser, wie im Besuchsmodus seit 2.6.1. Bisher stand der Sollwert dafür immer auf der
+  erhöhten Zieltemperatur (z. B. 65 °C).
+- Ist der Speicher oben noch wärmer, bleibt es bei der erhöhten Zieltemperatur als Starthilfe, weil
+  das Gerät sonst nicht startet. Das ist der häufigere Fall: Bei kühlem oberen Bereich startet das
+  Gerät ab 10 Uhr meist schon von selbst. Läuft das Gerät beim direkten Start nicht
+  innerhalb von 10 Minuten an, folgt sofort die Starthilfe.
+- Ziel und Ende des Laufs sind unverändert, ebenso die Erhöhung bei PV-Überschuss.
+- **Behoben:** Wurde der PV-Modus während eines solchen Laufs abgeschaltet, konnte das Gerät in AUTO
+  stehen bleiben.
 
 ## [2.8.0] - 2026-12-30
 
