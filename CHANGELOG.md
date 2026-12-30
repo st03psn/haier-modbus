@@ -5,6 +5,22 @@ Nennenswerte Änderungen dieser Integration. Format lose nach
 1. Stelle**, **Feature = 2. Stelle**, **Bugfix/Verfeinerung = 3. Stelle**. Vollständige Notizen auch in den
 [GitHub-Releases](https://github.com/st03psn/haier-modbus/releases).
 
+## [2.8.2] - 2026-12-30
+
+**Tagesziel: einmal nachheizen, wenn der Speicher wieder abkühlt.**
+
+- Fällt die Wassertemperatur nach erreichtem Tagesziel 6 °C unter die Normal-Zieltemperatur (z. B.
+  auf 44 °C), heizt die Wärmepumpe noch einmal bis dorthin. Vor der Frist wartet sie möglichst auf
+  Sonne, danach startet sie sofort, notfalls mit Netzstrom. Höchstens einmal am Tag, letzter Start
+  vor Mitternacht.
+- Der Grund: Das Gerät selbst beachtet nur den oberen Fühler. War es oben noch warm und unten schon
+  kühl, blieb es aus, und die nächste große Zapfung wurde kalt. Ein erreichtes Tagesziel verhinderte
+  bisher ebenfalls einen neuen Start.
+- Der Stromverbrauch steigt dadurch kaum. Mit den Messdaten von 38 Tagen nachgerechnet löst
+  es zusammen mit dem Tagesziel an 3 Tagen aus, und die Wärmepumpe lief danach ohnehin meist noch
+  in der Nacht oder am frühen Morgen.
+- Gilt nur bei eingeschaltetem Tagesziel. Der Grund `reserve` steht im Attribut `goal_reason`.
+
 ## [2.8.1] - 2026-12-30
 
 **Tagesziel startet ohne Umweg über 65 °C, wenn das Gerät das zulässt.**
