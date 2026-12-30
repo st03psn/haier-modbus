@@ -103,7 +103,8 @@ und den Abbruch-Schutz in `pv.py`:
   hatte. Tank oben hatte ihn schon 4,5–6 min früher.
 - **5 K auch in AUTO:** Bei allen 13 AUTO-Starts lag Tank oben mindestens 5 K unter dem Sollwert,
   auch beim einzigen mit Soll 50 °C (oben 44 °C). Ob AUTO mit Soll 50 °C bei wärmerem oberen
-  Fühler startet, ist nicht belegt; das Tagesziel startet deshalb mit dem Erhöht-Sollwert.
+  Fühler startet, ist nicht belegt; das Tagesziel startet deshalb dann mit dem Erhöht-Sollwert
+  (bei oben ≤ Soll − 5 K seit v2.8.1 direkt mit der Normal-Zieltemperatur).
 - **AUTO mit Sollwert 65 °C** startet den Verdichter nach rund 3–3,5 min, auch bei warmem oberen
   Fühler.
 - **Zurückschalten 65/AUTO → 50/ECO** stoppt den Verdichter binnen etwa 1 min, auch weit unter 50 °C.

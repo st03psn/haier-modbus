@@ -53,6 +53,7 @@ from .const import (
     DEFAULT_PV_TEMP_BASE,
     DEFAULT_VISIT_DAYS,
     DEFAULT_VISIT_TEMP,
+    DEVICE_START_K,
     DOMAIN,
     EMERGENCY_SENSOR_TOP,
     MODE_AUTO,
@@ -76,7 +77,6 @@ _LOGGER = logging.getLogger(__name__)
 
 _STORAGE_VERSION = 1
 _REHEAT_K = 5        # so weit darf das Wasser unter die Besuchstemperatur fallen
-_DEVICE_START_K = 5  # so weit muss Tank oben unter dem Sollwert liegen, damit das Gerät startet
 _START_K = 2         # Mindestdefizit zu Beginn; darunter lohnt kein Verdichterstart
 _LOW_SPAN_K = 5      # Entwarnung bei Notfall-Schwelle + 5 K
 
@@ -361,7 +361,7 @@ class VisitController:
         if data[REG_SET_TEMP] == WP_MAX_TEMP and (running or was_heating):
             return WP_MAX_TEMP
         top = data.get(REG_TANK_TOP)
-        if not running and (top is None or top > target - _DEVICE_START_K):
+        if not running and (top is None or top > target - DEVICE_START_K):
             return WP_MAX_TEMP
         return target
 

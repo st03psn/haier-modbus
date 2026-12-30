@@ -42,6 +42,8 @@ Speicher die Normal-Zieltemperatur erreichen – Warmwasser geht dabei vor Akku.
 - **Start zur Frist** ``Frist − Defizit / Aufheizrate``, unabhängig von PV, Akku und
   Vorrang-Sperre. Das fängt Tage ab, an denen der Speicher oben noch warm, unten aber kalt
   ist – das ECO-Programm startet dann nicht (Live-Fall 28.12.: oben 52, unten 35 °C).
+- **Sollwert zum Starten (v2.8.1):** die Normal-Zieltemperatur, wenn Tank oben schon 5 K darunter
+  liegt; sonst Erhöht als Starthilfe (s. ``_start_goal``).
 - Danach gilt unverändert die Leiter mit Akku-Vorrang. Das Tagesziel ersetzt den Morgen-Start.
 
 **Abbruch-Schutz (v2.3.0, immer aktiv):** Ein laufender Erhöht-Zyklus wird nicht auf Normal
@@ -169,6 +171,7 @@ from .const import (
     DEFAULT_PV_TEMP_BASE,
     DEFAULT_PV_TEMP_NORMAL,
     DEFAULT_VISIT_HEATER,
+    DEVICE_START_K,
     DOMAIN,
     MODE_AUTO,
     MODE_ECO,
@@ -179,6 +182,7 @@ from .const import (
     REG_MODE,
     REG_SET_TEMP,
     REG_STATUS,
+    REG_TANK_TOP,
     REG_WATER_TEMP,
     SET_TEMP_MAX,
     SET_TEMP_MIN,
@@ -803,10 +807,16 @@ class PvController:
                           t_base: float, current: int, now) -> bool:
         """Lauf für das Tagesziel starten (Sollwert ``temp``, AUTO); False = Schreibfehler.
 
-        AUTO mit Erhöht-Sollwert: Das Gerät startet erst, wenn Tank oben 5 K unter dem Sollwert
-        liegt, auch in AUTO (alle Starts 18.–28.12.). Mit Normal-Sollwert bliebe es bei warmem
-        oberen Fühler aus. Beendet wird der Lauf bei der Normal-Zieltemperatur.
+        Das Gerät startet erst, wenn Tank oben 5 K unter dem Sollwert liegt, auch in AUTO (alle
+        Starts 18.–28.12.). Ist das schon mit der Normal-Zieltemperatur erfüllt, reicht sie; bei
+        Überschuss hebt die Leiter den laufenden Zyklus danach wie üblich an. Sonst ist der
+        Erhöht-Sollwert die Starthilfe, ebenso wenn heute schon ein Start leer lief. Beendet wird
+        der Lauf in beiden Fällen bei der Normal-Zieltemperatur.
         """
+        top = data.get(REG_TANK_TOP)
+        if (top is not None and top <= t_base - DEVICE_START_K
+                and self._dead_start_day != now.date()):
+            temp = t_base
         target = int(min(max(int(temp), SET_TEMP_MIN), SET_TEMP_MAX))
         if current != target and not await self._write_setpoint(coordinator, target):
             return False
@@ -814,6 +824,9 @@ class PvController:
         self._wp_cand = None
         self._wp_since = None
         self._goal_run = reason
+        # Auch ohne Schreibzugriff (Sollwert stand schon richtig) gehört der Lauf der Leiter –
+        # sonst bliebe AUTO stehen, wenn der PV-Modus mittendrin abgeschaltet wird.
+        self._owned_setpoint = target
         self._start_pending, self._start_pending_day = now, now.date()
         await self._register_start(now.date())   # speichert auch ``_goal_run``
         await self._apply_mode(coordinator, data, MODE_AUTO, target)
@@ -1213,7 +1226,10 @@ class PvController:
         if self._goal_run and not running and self._start_pending is None:
             # Lauf zu Ende (oder leer gelaufen), bevor das Ziel erreicht war.
             await self._end_goal_run()
-            self._goal_retry_at = now + timedelta(
+            # Lief der direkte Start (Normal-Zieltemperatur) leer, folgt sofort die Starthilfe.
+            direct_failed = (elevated_ok and self._dead_start_day == now.date()
+                             and current <= t_base)
+            self._goal_retry_at = now if direct_failed else now + timedelta(
                 minutes=float(o.get(CONF_PV_MIN_OFF, DEFAULT_PV_MIN_OFF)))
         goal_active = False
         if goal_enabled:

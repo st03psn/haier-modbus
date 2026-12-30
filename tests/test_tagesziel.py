@@ -359,6 +359,68 @@ class Tagesziel(unittest.TestCase):
         self.assertEqual(len(s.runs), 1)
         self.assertGreaterEqual(s.runs[0]["water"], 50)
 
+    def _starts(self, s):
+        return [(t, v) for t, r, v in s.writes if r == C.REG_SET_TEMP]
+
+    def test_25_oben_kuehl_startet_direkt_mit_normal(self):
+        """v2.8.1: oben ≤ 45 °C, Selbststart bleibt aus -> 50/AUTO reicht, nie 65."""
+        s = Sim(top=45, bottom=36, eco_start=False).run("18:00")
+        self.assertEqual(self._starts(s), [])
+        self.assertEqual([r["mode"] for r in s.runs], [C.MODE_AUTO])
+        self.assertTrue(50 <= s.runs[0]["water"] < 51.5, s.runs)
+        self.assertEqual((s.reg[C.REG_SET_TEMP], s.reg[C.REG_MODE]), (50, C.MODE_ECO))
+        self.assertTrue(s.pv.status["goal_reached"])
+
+    def test_26_oben_ein_grad_waermer_braucht_starthilfe(self):
+        s = Sim(top=46.9, bottom=36, eco_start=False).run("18:00")
+        auto = [t for t, r, v in s.writes if r == C.REG_MODE and v == C.MODE_AUTO][0]
+        self.assertEqual(self._starts(s)[0], (auto, 65))   # sofort, nicht erst nach Leerlauf
+        self.assertEqual(len(s.runs), 1)
+        self.assertGreaterEqual(s.runs[0]["water"], 50)
+
+    def test_27_direkter_start_mit_ueberschuss_wird_angehoben(self):
+        s = Sim(top=45, bottom=36, surplus=1500, soc=100, start="10:00", eco_start=False).run("18:00")
+        self.assertEqual(s.pv.status["starts_today"], 1)
+        self.assertEqual(self._starts(s)[0][1], 65)
+        self.assertGreater(self._starts(s)[0][0], s.runs[0]["start"].strftime("%H:%M"))
+        self.assertGreater(s.water, 60)
+
+    def test_28_direkter_start_laeuft_leer_dann_starthilfe(self):
+        s = Sim(top=45, bottom=36, eco_start=False, compressor=False).run("14:30")
+        first = [t for t, r, v in s.writes if r == C.REG_MODE and v == C.MODE_AUTO][0]
+        ups = self._starts(s)
+        self.assertEqual(ups[0][1], 65)
+        wait = (s._at(ups[0][0]) - s._at(first)).total_seconds()
+        self.assertTrue(600 <= wait <= 660, wait)      # sofort nach dem Leerlauf-Schutz
+        again = [t for t, v in ups if v == 65][1]      # danach wieder mit Wartezeit
+        self.assertGreaterEqual((s._at(again) - s._at(ups[0][0])).total_seconds(), 38 * 60)
+
+    def test_28b_leerlauf_ohne_erhoeht_stufe_wartet(self):
+        s = Sim(top=45, bottom=36, eco_start=False, compressor=False,
+                **{C.CONF_PV_TEMP_NORMAL: 50}).run("15:00")
+        autos = [t for t, r, v in s.writes if r == C.REG_MODE and v == C.MODE_AUTO]
+        self.assertGreaterEqual(len(autos), 2)
+        for a, b in zip(autos, autos[1:]):
+            self.assertGreaterEqual((s._at(b) - s._at(a)).total_seconds(), 38 * 60)
+
+    def test_29_neustart_und_abschalten_im_direkten_lauf(self):
+        s = Sim(top=45, bottom=36, eco_start=False).run("13:30")
+        self.assertTrue(s.on)
+        s.restart()
+        s.run("13:40")
+        self.assertEqual((s.on, s.reg[C.REG_MODE]), (True, C.MODE_AUTO))
+        s.opts[C.CONF_PV_MODE] = C.PV_MODE_OFF
+        s.run("13:45")
+        self.assertEqual((s.reg[C.REG_SET_TEMP], s.reg[C.REG_MODE]), (50, C.MODE_ECO))
+
+    def test_30_tank_oben_fehlt_nimmt_starthilfe(self):
+        s = Sim(top=45, bottom=36)
+        s.now = s._at("14:30")
+        data = {C.REG_SET_TEMP: 50, C.REG_MODE: C.MODE_ECO, C.REG_FUNCTION: 1, C.REG_STATUS: 0,
+                C.REG_WATER_TEMP: 40}
+        asyncio.run(s.pv.async_evaluate(s.co, data, s.now))
+        self.assertEqual(s.reg[C.REG_SET_TEMP], 65)
+
     def test_issue_41_wetter_wird_schlechter(self):
         """#41: Normal 50, Erhöht 54, Überschuss fällt bei 48 °C weg -> Lauf ging aus."""
         s = Sim(top=44, bottom=43, soc=100, surplus=lambda h: 1000 if h < 10.5 else 0,
