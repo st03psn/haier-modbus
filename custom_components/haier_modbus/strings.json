@@ -86,7 +86,7 @@
           "pv_temp_base": "Normal target temperature (no surplus) — also the setpoint the controller falls back to when a cycle ends.",
           "pv_temp_normal": "Elevated target, must be reachable by the **compressor alone** — hence capped at 65 °C (data sheet: max. temperature output, heat pump only). Also the boost target: Boost is a power sink (heat pump + heater together), not its own temperature tier. Must be higher than the normal target temperature.",
           "pv_temp_high": "Only relevant for the Executor program now (select.haier_hwhp_pv_program, \"Boost\" program) — in Coordinator mode, Boost uses the same target as Elevated.",
-          "pv_goal_enabled": "Once a day the tank should reach the normal target temperature; until then hot water takes priority over the home battery. The device's own ECO start counts. Otherwise the heat pump starts on PV surplus — even while the battery is charging — or in time for the deadline, if necessary with grid power. Replaces the fixed morning start; its time is when the day begins.",
+          "pv_goal_enabled": "Once a day the tank should reach the normal target temperature; until then hot water takes priority over the home battery. The device's own ECO start counts. Otherwise the heat pump starts on PV surplus — even while the battery is charging — or in time for the deadline, if necessary with grid power. If the water cools down by 6 °C afterwards, it reheats once before midnight. Replaces the fixed morning start; its time is when the day begins.",
           "pv_goal_deadline": "Without enough PV, the heat pump starts just early enough to reach the normal target by this time."
         },
         "sections": {
@@ -330,7 +330,7 @@
           "pv_temp_base": "Normal target temperature (no surplus) — also the setpoint the controller falls back to when a cycle ends.",
           "pv_temp_normal": "Elevated target, must be reachable by the **compressor alone** — hence capped at 65 °C (data sheet: max. temperature output, heat pump only). Also the boost target: Boost is a power sink (heat pump + heater together), not its own temperature tier. Must be higher than the normal target temperature.",
           "pv_temp_high": "Only relevant for the Executor program now (select.haier_hwhp_pv_program, \"Boost\" program) — in Coordinator mode, Boost uses the same target as Elevated.",
-          "pv_goal_enabled": "Once a day the tank should reach the normal target temperature; until then hot water takes priority over the home battery. The device's own ECO start counts. Otherwise the heat pump starts on PV surplus — even while the battery is charging — or in time for the deadline, if necessary with grid power. Replaces the fixed morning start; its time is when the day begins.",
+          "pv_goal_enabled": "Once a day the tank should reach the normal target temperature; until then hot water takes priority over the home battery. The device's own ECO start counts. Otherwise the heat pump starts on PV surplus — even while the battery is charging — or in time for the deadline, if necessary with grid power. If the water cools down by 6 °C afterwards, it reheats once before midnight. Replaces the fixed morning start; its time is when the day begins.",
           "pv_goal_deadline": "Without enough PV, the heat pump starts just early enough to reach the normal target by this time."
         },
         "sections": {

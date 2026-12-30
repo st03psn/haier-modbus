@@ -86,7 +86,7 @@
           "pv_temp_base": "Normal-Zieltemperatur (ohne Überschuss) – zugleich der Bezugspunkt für den nächtlichen Rückfall bei Zyklusende.",
           "pv_temp_normal": "Erhöht-Zieltemperatur, vom **Verdichter allein** zu erreichen – daher auf 65 °C begrenzt (Datenblatt: max. Temperaturausgabe nur Wärmepumpe). Zugleich die Boost-Zieltemperatur: Boost ist eine Leistungssenke (WP + Heizstab gemeinsam), keine eigene Temperaturstufe. Muss höher liegen als die Normal-Zieltemperatur.",
           "pv_temp_high": "Nur noch für das Executor-Programm relevant (select.haier_hwhp_pv_program, Programm „Boost“) – im Coordinator-Modus nutzt Boost dieselbe Zieltemperatur wie Erhöht.",
-          "pv_goal_enabled": "Einmal am Tag soll der Speicher die Normal-Zieltemperatur erreichen; bis dahin geht Warmwasser vor Hausakku. Der Selbststart des Geräts im ECO-Programm zählt mit. Sonst startet die Wärmepumpe bei PV-Überschuss – auch wenn der Akku gerade lädt – oder rechtzeitig zur Frist, notfalls mit Netzstrom. Ersetzt den fixen Morgen-Start; dessen Uhrzeit bleibt der Tagesbeginn.",
+          "pv_goal_enabled": "Einmal am Tag soll der Speicher die Normal-Zieltemperatur erreichen; bis dahin geht Warmwasser vor Hausakku. Der Selbststart des Geräts im ECO-Programm zählt mit. Sonst startet die Wärmepumpe bei PV-Überschuss – auch wenn der Akku gerade lädt – oder rechtzeitig zur Frist, notfalls mit Netzstrom. Kühlt das Wasser danach um 6 °C ab, heizt sie bis Mitternacht einmal nach. Ersetzt den fixen Morgen-Start; dessen Uhrzeit bleibt der Tagesbeginn.",
           "pv_goal_deadline": "Ohne genug PV startet die Wärmepumpe gerade so früh, dass die Normal-Zieltemperatur bis zu dieser Uhrzeit erreicht ist."
         },
         "sections": {
@@ -330,7 +330,7 @@
           "pv_temp_base": "Normal-Zieltemperatur (ohne Überschuss) – zugleich der Bezugspunkt für den nächtlichen Rückfall bei Zyklusende.",
           "pv_temp_normal": "Erhöht-Zieltemperatur, vom **Verdichter allein** zu erreichen – daher auf 65 °C begrenzt (Datenblatt: max. Temperaturausgabe nur Wärmepumpe). Zugleich die Boost-Zieltemperatur: Boost ist eine Leistungssenke (WP + Heizstab gemeinsam), keine eigene Temperaturstufe. Muss höher liegen als die Normal-Zieltemperatur.",
           "pv_temp_high": "Nur noch für das Executor-Programm relevant (select.haier_hwhp_pv_program, Programm „Boost“) – im Coordinator-Modus nutzt Boost dieselbe Zieltemperatur wie Erhöht.",
-          "pv_goal_enabled": "Einmal am Tag soll der Speicher die Normal-Zieltemperatur erreichen; bis dahin geht Warmwasser vor Hausakku. Der Selbststart des Geräts im ECO-Programm zählt mit. Sonst startet die Wärmepumpe bei PV-Überschuss – auch wenn der Akku gerade lädt – oder rechtzeitig zur Frist, notfalls mit Netzstrom. Ersetzt den fixen Morgen-Start; dessen Uhrzeit bleibt der Tagesbeginn.",
+          "pv_goal_enabled": "Einmal am Tag soll der Speicher die Normal-Zieltemperatur erreichen; bis dahin geht Warmwasser vor Hausakku. Der Selbststart des Geräts im ECO-Programm zählt mit. Sonst startet die Wärmepumpe bei PV-Überschuss – auch wenn der Akku gerade lädt – oder rechtzeitig zur Frist, notfalls mit Netzstrom. Kühlt das Wasser danach um 6 °C ab, heizt sie bis Mitternacht einmal nach. Ersetzt den fixen Morgen-Start; dessen Uhrzeit bleibt der Tagesbeginn.",
           "pv_goal_deadline": "Ohne genug PV startet die Wärmepumpe gerade so früh, dass die Normal-Zieltemperatur bis zu dieser Uhrzeit erreicht ist."
         },
         "sections": {

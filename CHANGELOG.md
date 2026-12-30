@@ -17,7 +17,23 @@ Nennenswerte Änderungen dieser Integration. Format lose nach
 - Andere serielle Adressen (`socket://`, `rfc2217://`) laufen dort ebenfalls über die neue
   Bibliothek `serialx`. Direkt angeschlossene USB-Adapter und TCP-Konverter sind unverändert.
 - Getestet wird das seit der Vorabversion 2.5.0b1. Die
-  Neuerungen bis 2.8.1 sind mit dabei. Die Nummer 2.7.0 gab es nur als Vorabversion.
+  Neuerungen bis 2.8.2 sind mit dabei. Die Nummer 2.7.0 gab es nur als Vorabversion.
+
+## [2.8.2] - 2026-12-30
+
+**Tagesziel: einmal nachheizen, wenn der Speicher wieder abkühlt.**
+
+- Fällt die Wassertemperatur nach erreichtem Tagesziel 6 °C unter die Normal-Zieltemperatur (z. B.
+  auf 44 °C), heizt die Wärmepumpe noch einmal bis dorthin. Vor der Frist wartet sie möglichst auf
+  Sonne, danach startet sie sofort, notfalls mit Netzstrom. Höchstens einmal am Tag, letzter Start
+  vor Mitternacht.
+- Der Grund: Das Gerät selbst beachtet nur den oberen Fühler. War es oben noch warm und unten schon
+  kühl, blieb es aus, und die nächste große Zapfung wurde kalt. Ein erreichtes Tagesziel verhinderte
+  bisher ebenfalls einen neuen Start.
+- Der Stromverbrauch steigt dadurch kaum. Mit den Messdaten von 38 Tagen nachgerechnet löst
+  es zusammen mit dem Tagesziel an 3 Tagen aus, und die Wärmepumpe lief danach ohnehin meist noch
+  in der Nacht oder am frühen Morgen.
+- Gilt nur bei eingeschaltetem Tagesziel. Der Grund `reserve` steht im Attribut `goal_reason`.
 
 ## [2.8.1] - 2026-12-30
 

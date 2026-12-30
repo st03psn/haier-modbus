@@ -110,6 +110,8 @@ Diese Punkte haben in der Vergangenheit reale Fehler verursacht:
 - **Nie unter der Normal-Zieltemperatur zurückschalten:** 65/AUTO → 50/ECO stoppt den Verdichter
   sofort, und das ECO-Programm startet erst wieder bei Tank oben ≤ Soll − 5 K. Beides gemessen,
   s. `docs/geraete-grenzen.md` („Startverhalten“). `holding_base` in `pv.py` verhindert das.
+- **Nachheizen (`_GOAL_RESERVE_K`)** öffnet das Tagesziel höchstens einmal am Tag erneut. Energie geht
+  vor Komfort (Nutzervorgabe 12/2026): Schwelle nicht senken, ohne es am Verlauf nachzurechnen.
 - **Tagesziel (`pv_goal_*`):** Der Selbststart des Geräts wird nur erkannt, nie gesteuert. Läuft
   ein eigener Zyklus dafür, steht das in `_goal_run` (persistiert) – sonst hielte `_hold_run` nach
   einem Neustart 65 °C bis zum Laufende, auch aus dem Netz.
