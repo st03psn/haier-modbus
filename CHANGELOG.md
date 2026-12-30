@@ -5,7 +5,7 @@ Nennenswerte Änderungen dieser Integration. Format lose nach
 1. Stelle**, **Feature = 2. Stelle**, **Bugfix/Verfeinerung = 3. Stelle**. Vollständige Notizen auch in den
 [GitHub-Releases](https://github.com/st03psn/haier-modbus/releases).
 
-## [2.5.0] - Vorabversion
+## [2.7.0] - Vorabversion
 
 **USB/RS485-Adapter an einem ESPHome-Gerät, z. B. Home Assistant Connect AUX-2 (#42).**
 
@@ -16,6 +16,30 @@ Nennenswerte Änderungen dieser Integration. Format lose nach
   Portliste. ESPHome-Ports stehen dort mit Namen, freie Eingabe bleibt möglich.
 - Andere serielle Adressen (`socket://`, `rfc2217://`) laufen dort ebenfalls über die neue
   Bibliothek `serialx`. Direkt angeschlossene USB-Adapter und TCP-Konverter sind unverändert.
+- Getestet wird das seit der Vorabversion 2.5.0b1. Der Besuchsmodus aus 2.6.0 ist jetzt mit dabei.
+
+## [2.6.0] - 2026-12-30
+
+**Besuchsmodus: für ein paar Tage mehr Warmwasser.**
+
+Haben Gäste sich angekündigt, hält die Integration den Speicher für einen Zeitraum rund um die Uhr
+auf einer höheren Temperatur, z. B. 3 Tage auf 60 oder 65 °C. Das funktioniert in jedem PV-Modus,
+notfalls mit Netzstrom. Vorgabe aus.
+- **Einschalten:** Entweder nur die Dauer in Tagen einstellen und den Schalter „Besuchsmodus“
+  einschalten, oder vorher Beginn und Ende eintragen. Am Ende schaltet er sich selbst aus, danach
+  gilt wieder die normale Regelung bzw. die vorherige Einstellung.
+- **Nachheizen** ab 5 °C unter der Besuchstemperatur, auch nachts und auch dann, wenn der Speicher
+  oben noch warm, unten aber schon kalt ist. Es heizt die Wärmepumpe allein, höchstens bis 65 °C.
+- **Heizstab-Hilfe (abschaltbar):** Fällt die Temperatur trotzdem auf die kritische Temperatur der
+  Notheizung, hilft der Heizstab mit, bis sie 5 °C darüber liegt. Beginn und Ende meldet die
+  Integration aufs Telefon. Das Ziel wählst du unter *Konfigurieren → Besuchsmodus*, sonst
+  erscheint die Meldung in Home Assistant.
+- **Dashboard:** neuer Abschnitt „Besuch“. Angepasste Dashboards bekommen den üblichen Hinweis unter
+  Reparaturen.
+- PV-Regelung und Notheizung pausieren währenddessen, der Legionellen-Schutz läuft weiter.
+
+Die Vorabversion 2.5.0b1 (serielle Ports an ESPHome-Geräten, #42) ist hier **nicht** enthalten. Wer
+sie testet, bleibt bitte vorerst dabei.
 
 ## [2.4.1] - 2026-12-28
 

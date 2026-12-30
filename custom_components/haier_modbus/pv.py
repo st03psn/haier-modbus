@@ -321,6 +321,7 @@ class PvController:
         # Live-Status (vom Diagnose-Sensor gelesen): aktueller Regel-Zustand.
         #   state: off | base | normal | boost | manual | held
         #          | goal_open | goal_heat (Tagesziel offen bzw. Lauf dafür, v2.3.0)
+        #          | visit (Besuchsmodus regelt, v2.6.0)
         #   (interne Keys – die Anzeigetexte lauten Normal/Erhöht/Boost, s. Übersetzungen)
         self.status: dict = {
             "state": "off", "surplus": None, "setpoint": None,
@@ -900,7 +901,8 @@ class PvController:
         owned = self._owned_setpoint
         if owned is None:
             return
-        if coordinator.legionella.active or coordinator.emergency.active:
+        if (coordinator.legionella.active or coordinator.visit.active
+                or coordinator.emergency.active):
             return
         current = data.get(REG_SET_TEMP)
         mode = data.get(REG_MODE)
@@ -1001,6 +1003,26 @@ class PvController:
             # "Aus sofort", s. Modul-Docstring AP3).
             if self._boost_applied:
                 await self._release_heater(coordinator, data)
+            return
+
+        # v2.6.0: Im Besuchsmodus besitzt ``visit.py`` Sollwert und Modus. Danach steht das
+        # Register auf Normal/ECO, die Leiter beginnt dort ohne Manuell-Erkennung neu.
+        if coordinator.visit.active:
+            self._track_running(data, now, t_base)
+            self._start_pending = None
+            await self._end_goal_run()
+            if self._boost_applied:
+                await self._release_heater(coordinator, data)
+            self._wp_target = t_base
+            self._wp_cand = self._wp_since = None
+            self._last_written = None
+            self._manual_hold = self._hold_run = False
+            self._manual_day = None
+            if self._owned_setpoint is not None:
+                self._owned_setpoint = None
+                await self._save_store()
+            self._goal_info = {}
+            self._set_status("visit", None, data.get(REG_SET_TEMP), self._was_running, False)
             return
 
         # W5: die Notheizung besitzt Sollwert UND Modus, solange sie aktiv ist (s.

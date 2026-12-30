@@ -221,6 +221,22 @@ EMERGENCY_SENSOR_WATER: Final = "water"
 EMERGENCY_SENSOR_TOP: Final = "top"
 DEFAULT_EMERGENCY_SENSOR: Final = EMERGENCY_SENSOR_WATER
 
+# --- Besuchsmodus (v2.6.0, visit.py) ---------------------------------------
+# Für einen Zeitraum rund um die Uhr auf Besuchstemperatur halten, auch mit Netzstrom.
+CONF_VISIT_ENABLED: Final = "visit_enabled"   # geplant oder aktiv
+CONF_VISIT_START: Final = "visit_start"       # ISO-Zeitpunkt
+CONF_VISIT_END: Final = "visit_end"           # ISO-Zeitpunkt
+CONF_VISIT_DAYS: Final = "visit_days"         # Dauer, wenn kein Zeitraum eingetragen ist
+CONF_VISIT_TEMP: Final = "visit_temp"         # °C, vom Verdichter allein -> max. WP_MAX_TEMP
+# Heizstab hilft ab der Notfall-Schwelle (``emergency_critical``) bis 5 K darüber.
+CONF_VISIT_HEATER: Final = "visit_heater"
+CONF_VISIT_NOTIFY: Final = "visit_notify"     # Liste: notify-Dienste und/oder -Entitäten
+DEFAULT_VISIT_DAYS: Final = 3
+DEFAULT_VISIT_TEMP: Final = 60
+DEFAULT_VISIT_HEATER: Final = True
+VISIT_TEMP_MIN: Final = 45
+VISIT_DAYS_MAX: Final = 60
+
 # --- Legionellen-Schutz (periodische thermische Desinfektion) --------------
 # Watchdog: erreicht der Speicher nicht innerhalb des Intervalls am Boden
 # (Reg 9) die Zieltemperatur, wird ein Desinfektionslauf erzwungen.
@@ -322,6 +338,14 @@ LIVE_OPTION_KEYS: Final = frozenset({
     CONF_EMERGENCY_RECOVER,
     CONF_EMERGENCY_MODE,
     CONF_EMERGENCY_SENSOR,
+    # --- Besuchsmodus (visit.py), alle je Poll gelesen ----------------------
+    CONF_VISIT_ENABLED,
+    CONF_VISIT_START,
+    CONF_VISIT_END,
+    CONF_VISIT_DAYS,
+    CONF_VISIT_TEMP,
+    CONF_VISIT_HEATER,
+    CONF_VISIT_NOTIFY,
     # --- Legionellen-Watchdog (legionella.py) ------------------------------
     # Ebenfalls alle je Poll gelesen. Ein Reload während eines laufenden Desinfektions-
     # laufs verwirft ohne diese Keys ``_saved_setpoint``/``_saved_mode``; ``_restore()``
@@ -596,6 +620,7 @@ PLATFORMS: Final = [
     "switch",
     "binary_sensor",
     "time",
+    "datetime",
     "update",
     "button",
 ]

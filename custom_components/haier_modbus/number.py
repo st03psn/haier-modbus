@@ -21,7 +21,9 @@ from homeassistant.const import UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+import homeassistant.util.dt as dt_util
 
+from . import visit
 from .const import (
     CONF_EMERGENCY_CRITICAL,
     CONF_EMERGENCY_RECOVER,
@@ -44,6 +46,8 @@ from .const import (
     CONF_PV_TEMP_BASE,
     CONF_PV_TEMP_HIGH,
     CONF_PV_TEMP_NORMAL,
+    CONF_VISIT_DAYS,
+    CONF_VISIT_TEMP,
     DEFAULT_EMERGENCY_CRITICAL,
     DEFAULT_EMERGENCY_RECOVER,
     DEFAULT_LEGIONELLA_BOTTOM,
@@ -64,15 +68,19 @@ from .const import (
     DEFAULT_PV_TEMP_BASE,
     DEFAULT_PV_TEMP_HIGH,
     DEFAULT_PV_TEMP_NORMAL,
+    DEFAULT_VISIT_DAYS,
+    DEFAULT_VISIT_TEMP,
     DOMAIN,
     PV_MODE_COORDINATOR,
     PV_MODE_EXECUTOR,
     REG_SET_TEMP,
     SET_TEMP_MAX,
     SET_TEMP_MIN,
+    VISIT_DAYS_MAX,
+    VISIT_TEMP_MIN,
     WP_MAX_TEMP,
 )
-from .entity import HaierModbusEntity
+from .entity import HaierModbusEntity, HaierVisitEntity
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -204,6 +212,7 @@ async def async_setup_entry(
         entities += [HaierPvOptionNumber(coordinator, d) for d in PV_TIMING_NUMBERS]
     entities += [HaierPvOptionNumber(coordinator, d) for d in EMERGENCY_NUMBERS]
     entities += [HaierPvOptionNumber(coordinator, d) for d in LEGIONELLA_NUMBERS]
+    entities += [HaierVisitTemp(coordinator), HaierVisitDays(coordinator)]
 
     async_add_entities(entities)
 
@@ -266,3 +275,43 @@ class HaierPvOptionNumber(HaierModbusEntity, NumberEntity):
         )
         # Ohne Reload bleibt diese Entität bestehen -> Zustand selbst nachziehen.
         self.async_write_ha_state()
+
+
+class HaierVisitTemp(HaierVisitEntity, NumberEntity):
+    """Besuchstemperatur: hält der Verdichter allein, daher höchstens ``WP_MAX_TEMP``."""
+
+    _attr_mode = NumberMode.BOX
+    _attr_native_min_value = VISIT_TEMP_MIN
+    _attr_native_max_value = WP_MAX_TEMP
+    _attr_native_step = 1
+    _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
+
+    def __init__(self, coordinator) -> None:
+        super().__init__(coordinator, CONF_VISIT_TEMP, "mdi:thermometer-plus")
+
+    @property
+    def native_value(self) -> float | None:
+        return self.coordinator.entry.options.get(CONF_VISIT_TEMP, DEFAULT_VISIT_TEMP)
+
+    async def async_set_native_value(self, value: float) -> None:
+        await self._change(lambda o: {CONF_VISIT_TEMP: int(value)})
+
+
+class HaierVisitDays(HaierVisitEntity, NumberEntity):
+    """Dauer in Tagen; verschiebt bei laufendem oder geplantem Besuch das Ende."""
+
+    _attr_mode = NumberMode.BOX
+    _attr_native_min_value = 1
+    _attr_native_max_value = VISIT_DAYS_MAX
+    _attr_native_step = 1
+    _attr_native_unit_of_measurement = "d"
+
+    def __init__(self, coordinator) -> None:
+        super().__init__(coordinator, CONF_VISIT_DAYS, "mdi:calendar-range")
+
+    @property
+    def native_value(self) -> float | None:
+        return self.coordinator.entry.options.get(CONF_VISIT_DAYS, DEFAULT_VISIT_DAYS)
+
+    async def async_set_native_value(self, value: float) -> None:
+        await self._change(visit.set_days, value, dt_util.now())

@@ -35,7 +35,7 @@ Inoffiziell ist sie **erst ab Produktionsdatum ~April 2025** verbaut. So prüfst
   Verbindungsart „Seriell“). Pfad möglichst als `/dev/serial/by-id/…` wählen.
   Denselben Adapter nicht zusätzlich per YAML-`modbus:` ansprechen.
 - Oder der **USB/RS485-Adapter an einem ESPHome-Gerät** mit Serial Proxy, z. B. dem
-  **Home Assistant Connect AUX-2** (ab v2.5.0 und Home Assistant 2026.5). Das Gerät zuerst
+  **Home Assistant Connect AUX-2** (ab v2.7.0 und Home Assistant 2026.5). Das Gerät zuerst
   in der ESPHome-Integration einrichten, dann „Seriell“ wählen; der Port steht in der Liste.
 - Das **RS485-Kabel** von der Wärmepumpe (Klemmen A/B, ggf. GND) zum Konverter
   bzw. Adapter muss man sich i. d. R. **selbst konfektionieren**. Die genaue Klemmen-/
@@ -71,6 +71,8 @@ Inoffiziell ist sie **erst ab Produktionsdatum ~April 2025** verbaut. So prüfst
 - **PV-Überschuss-Steuerung** eingebaut (optional): Modi Aus / Coordinator / Executor (HEMS-Client).
 - **Tagesziel Warmwasser** (optional, Coordinator, ab v2.3.0): einmal am Tag die
   Normal-Zieltemperatur bis zu einer Frist, möglichst mit PV und vor dem Hausakku.
+- **[Besuchsmodus](#besuchsmodus)** (ab v2.6.0): für ein paar Tage rund um die Uhr auf 60 oder
+  65 °C halten, mit abschaltbarer Heizstab-Hilfe und Nachricht aufs Telefon.
 - **Schutzfunktionen** (optional): Notfall-Nachheizung bei kritischer Temperatur und
   Legionellen-Schutz.
 - **Editierbares Dashboard** (Storage-Modus, eine Seite, zweisprachig) wird automatisch angelegt.
@@ -332,6 +334,33 @@ evcc kennt die WP nicht nativ → Brücke über HA: *evcc-Entscheidung → MQTT/
 Programm-Select/Sollwert*, **nicht** gleichzeitig direkt per Modbus schreiben (kein
 zweiter Bus-Master). Beispiel-Automation siehe [`docs/pv-executor-evcc.md`](docs/pv-executor-evcc.md).
 
+## Besuchsmodus
+
+Ab v2.6.0. Für Tage, an denen deutlich mehr Warmwasser gebraucht wird als sonst: Die Integration
+hält den Speicher im Besuchszeitraum rund um die Uhr auf der Besuchstemperatur (45–65 °C, Vorgabe
+60 °C), notfalls mit Netzstrom und in jedem PV-Modus.
+
+**Einschalten** (Dashboard-Abschnitt „Besuch“ oder Geräteseite):
+- **Ab sofort für x Tage:** *Dauer* einstellen, *Besuchsmodus* einschalten.
+- **Von … bis:** *Beginn* und *Ende* eintragen, dann *Besuchsmodus* einschalten. Zu *Beginn* fängt
+  das Aufheizen an; plane von 50 auf 60 °C etwa drei Stunden ein.
+
+Beginn, Ende und Dauer lassen sich auch im laufenden Besuch ändern. Am Ende schaltet sich der Modus
+selbst aus. Danach gilt mit PV-Regelung wieder Normal/ECO, sonst der Sollwert und Modus von vorher.
+
+| | |
+|---|---|
+| **Nachheizen** | ab 5 °C unter der Besuchstemperatur, nur mit der Wärmepumpe. Zum Starten steht der Sollwert auf 65 °C, sonst bliebe das Gerät aus, solange der Speicher oben noch warm ist. |
+| **Heizstab-Hilfe** | abschaltbar (`switch.haier_hwhp_visit_heater`, Vorgabe an). Fällt die Temperatur trotzdem auf die *kritische Temperatur* der Notheizung (am dort gewählten Fühler), hilft der Heizstab mit, bis sie 5 °C darüber liegt. |
+| **Nachricht** | wenn der Heizstab zu helfen beginnt und wenn er wieder aus ist. Ziel unter *Konfigurieren → Besuchsmodus*, z. B. die Companion-App. Ohne Auswahl erscheint sie in Home Assistant. |
+| **Andere Funktionen** | PV-Regelung und Notheizung pausieren. Ein fälliger Legionellen-Lauf geht vor. Sollwert und Modus gehören so lange dem Besuchsmodus; von Hand geänderte Werte setzt er zurück. |
+
+> **Verbrühgefahr:** Ab 60 °C ein thermostatisches Mischventil vorsehen, gerade mit Kindern im Haus.
+
+Für Automationen: `switch.haier_hwhp_visit_enabled`, `number.haier_hwhp_visit_temp`,
+`number.haier_hwhp_visit_days`, `datetime.haier_hwhp_visit_start`, `datetime.haier_hwhp_visit_end`
+und `sensor.haier_hwhp_visit_status`.
+
 ## Dashboard
 Beim Setup wird **einmalig** ein **editierbares Storage-Dashboard** „Haier BWWP"
 (`/haier-hwhp`) angelegt – per Drag&Drop frei anpassbar, Änderungen bleiben bei
@@ -352,7 +381,7 @@ nach Systemsprache):
   Varianten mit Wärmetauscher (…M7C-F9) zeigen die Rohrschlange, die bei Solar-/Kesselbetrieb
   leuchtet. Unter *Optionen → Dashboard* lässt sich das einstellen (Automatisch = nach Modell/Ja/Nein) und
   ein **eigenes Foto** hinterlegen (z. B. `/local/haier.png`); die Werte liegen dann darüber.
-- **Betrieb:** Schalter, Solltemperatur und Modus, PV-Regelung (nur mit PV), Regelverlauf (Sollwert, Modus,
+- **Betrieb:** Schalter, Solltemperatur und Modus, PV-Regelung (nur mit PV), Besuch, Regelverlauf (Sollwert, Modus,
   Boost, Legionellen, Notheizung, PV) und die Karte **Jahresarbeitszahl & COP**
   (Kennzahlen, COP pro Monat, JAZ pro Jahr ab dem zweiten Jahr).
 - **Verlauf:** Temperaturen und Laufzeiten (7 Tage), Energie pro Tag und Monat.
@@ -424,7 +453,7 @@ supports Modbus (and that's where the **Slave ID**, default `1`, is set).
   v1.23.0, connection type “Serial”). Prefer a `/dev/serial/by-id/…` path, and do not
   also use the same adapter in a YAML `modbus:` configuration.
 - Or a **USB/RS485 adapter on an ESPHome device** with a serial proxy, e.g. the **Home
-  Assistant Connect AUX-2** (since v2.5.0, needs Home Assistant 2026.5). Set the device up
+  Assistant Connect AUX-2** (since v2.7.0, needs Home Assistant 2026.5). Set the device up
   in the ESPHome integration first, then choose “Serial”; its port is in the list.
 - The **RS485 cable** from the heat pump (terminals A/B, possibly GND) to the
   converter or adapter usually has to be **made yourself**. See the manual for the exact
@@ -438,7 +467,8 @@ control (setpoint, mode AUTO/ECO/ELEC/VAC, switches), a combined **current sourc
 display with dynamic icon, temperature/energy sensors, **fault code with plain text**,
 calculated **COP/JAZ** with selectable sources, Modbus link diagnostics, a **device
 clock drift** sensor (the device clock is read-only via Modbus), built-in
-**PV surplus control** with an optional **daily hot-water goal** (since v2.3.0), emergency
+**PV surplus control** with an optional **daily hot-water goal** (since v2.3.0), a **visit mode**
+(since v2.6.0), emergency
 reheat and legionella protection, and an **editable storage dashboard** (can be switched off via the
 option “Create dashboard automatically”; if Home Assistant does not allow a storage
 dashboard, a non-editable YAML fallback is used and the reason is logged as a warning).
@@ -631,6 +661,26 @@ needed**, **Boost/heater only at really high surplus**, and **keep the 38 °C gu
 evcc doesn't know the heat pump natively → bridge via HA (*evcc decision → MQTT/HA →
 program select/setpoint*), never write Modbus directly in parallel (avoid a second bus
 master). Example automation: [`docs/pv-executor-evcc.md`](docs/pv-executor-evcc.md).
+
+### Visit mode
+Since v2.6.0. For days with much more hot-water demand than usual: during the visit period the
+integration keeps the tank at the visit temperature (45–65 °C, default 60 °C) around the clock, with
+grid power if necessary and in every PV mode.
+
+- **Switch it on** (dashboard section “Visit” or device page): set the *duration* in days and turn on
+  *Visit mode*, or enter *start* and *end* first. It turns itself off at the end; the previous
+  setpoint and mode (with PV control: Normal/ECO) then apply again. Heating begins at *start*; allow
+  about three hours from 50 to 60 °C.
+- **Reheating** starts 5 °C below the visit temperature, by the heat pump alone. The setpoint is
+  65 °C while heating, otherwise the unit would stay off as long as the top of the tank is warm.
+- **Heater help** (can be turned off, default on): if the temperature still drops to the *critical
+  temperature* of the emergency heating, the electric heater helps until it is 5 °C above.
+- **Message to your phone** when the heater starts to help and when it is off again. Choose the target
+  under *Configure → Visit mode*; without one the message appears in Home Assistant.
+- PV control and emergency heating pause meanwhile; a due legionella run takes precedence. Setpoint
+  and mode changed by hand are reset.
+
+> **Scald hazard:** fit a thermostatic mixing valve from 60 °C.
 
 ### Installation (HACS)
 One click via My Home Assistant:

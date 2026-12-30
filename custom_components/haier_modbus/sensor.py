@@ -114,6 +114,7 @@ async def async_setup_entry(
     entities.append(HaierPvStatus(coordinator))
     entities.append(HaierLegionellaStatus(coordinator))
     entities.append(HaierEmergencyStatus(coordinator))
+    entities.append(HaierVisitStatus(coordinator))
     async_add_entities(entities)
 
 
@@ -196,7 +197,7 @@ class HaierPvStatus(HaierModbusEntity, SensorEntity):
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_options = ["off", "base", "normal", "boost", "manual", "held",
                      "priority_battery", "priority_lock", "priority_sensor",
-                     "goal_open", "goal_heat"]
+                     "goal_open", "goal_heat", "visit"]
     _attr_icon = "mdi:solar-power-variant"
 
     def __init__(self, coordinator) -> None:
@@ -303,6 +304,38 @@ class HaierEmergencyStatus(HaierModbusEntity, SensorEntity):
         return {
             "forced_mode": s.get("forced_mode"),
             "water_temp_c": s.get("water"),
+        }
+
+
+class HaierVisitStatus(HaierModbusEntity, SensorEntity):
+    """Live-Status des Besuchsmodus (v2.6.0). Betriebszustand, daher kein DIAGNOSTIC."""
+
+    _attr_translation_key = "visit_status"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = ["off", "draft", "planned", "waiting", "heating", "ready", "heater",
+                     "paused", "ending"]
+    _attr_icon = "mdi:account-group"
+
+    def __init__(self, coordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{coordinator.entry.entry_id}_visit_status"
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    @property
+    def native_value(self):
+        return self.coordinator.visit.status.get("state")
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        s = self.coordinator.visit.status
+        return {
+            "start": s.get("start"),
+            "end": s.get("end"),
+            "target_c": s.get("target"),
+            "heater_help": s.get("heater"),
         }
 
 

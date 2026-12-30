@@ -179,6 +179,7 @@
           "connection": "Connection & device",
           "energy": "Energy & COP",
           "pv_mode": "PV surplus",
+          "visit": "Visit mode",
           "protection": "Protection",
           "dashboard": "Dashboard"
         }
@@ -250,6 +251,20 @@
           "pv_mode": "PV mode"
         },
         "data_description": {}
+      },
+      "visit": {
+        "title": "Visit mode",
+        "description": "Keeps the tank at a higher temperature around the clock for a period, also with grid power. The period and the switch are on the device page and in the dashboard.",
+        "data": {
+          "visit_temp": "Visit temperature (°C)",
+          "visit_heater": "Electric heater helps when hot water runs low",
+          "visit_notify": "Send a message to"
+        },
+        "data_description": {
+          "visit_temp": "Reheating starts once the water is 5 °C below. 65 °C at most, the heat pump cannot reach more on its own. Scald hazard: fit a thermostatic mixing valve from 60 °C.",
+          "visit_heater": "If the temperature drops to the critical temperature of the emergency heating (set under Protection) although the heat pump is running, the electric heater helps until it is 5 °C above.",
+          "visit_notify": "Reports when the electric heater starts to help and when it is off again, e.g. to the companion app on your phone. Without a selection the message only appears in Home Assistant."
+        }
       },
       "protection": {
         "title": "Protection",
@@ -542,7 +557,8 @@
           "priority_lock": "Priority: lock active",
           "priority_sensor": "Priority: battery sensor missing",
           "goal_open": "Daily goal: open",
-          "goal_heat": "Daily goal: heating"
+          "goal_heat": "Daily goal: heating",
+          "visit": "Visit mode active"
         }
       },
       "link_status": {
@@ -574,6 +590,20 @@
       },
       "clock_drift": {
         "name": "Clock drift"
+      },
+      "visit_status": {
+        "name": "Visit mode status",
+        "state": {
+          "off": "Off",
+          "draft": "Entered, still off",
+          "planned": "Planned",
+          "waiting": "Starting soon",
+          "heating": "Heating",
+          "ready": "Ready",
+          "heater": "Electric heater helping",
+          "paused": "Paused (legionella run)",
+          "ending": "Ending"
+        }
       }
     },
     "binary_sensor": {
@@ -658,6 +688,12 @@
       },
       "pv_goal_enabled": {
         "name": "PV daily hot-water goal"
+      },
+      "visit_enabled": {
+        "name": "Visit mode"
+      },
+      "visit_heater": {
+        "name": "Visit heater help"
       }
     },
     "number": {
@@ -723,6 +759,12 @@
       },
       "pv_battery_soc_limit": {
         "name": "PV battery priority up to SoC"
+      },
+      "visit_temp": {
+        "name": "Visit temperature"
+      },
+      "visit_days": {
+        "name": "Visit duration"
       }
     },
     "time": {
@@ -747,6 +789,14 @@
       },
       "dashboard_promote": {
         "name": "Adopt comparison dashboard"
+      }
+    },
+    "datetime": {
+      "visit_start": {
+        "name": "Visit start"
+      },
+      "visit_end": {
+        "name": "Visit end"
       }
     }
   },
@@ -818,6 +868,14 @@
           "compare_created": "Comparison dashboard “Haier HWHP (new)” created – you will find it in the sidebar. Open this notice again later to adopt it."
         }
       }
+    }
+  },
+  "exceptions": {
+    "visit_end_before_start": {
+      "message": "The end of the visit must be after its start."
+    },
+    "visit_end_past": {
+      "message": "The end of the visit is in the past. To stop it, turn off the “Visit mode” switch."
     }
   }
 }

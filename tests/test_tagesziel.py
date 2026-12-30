@@ -15,7 +15,7 @@ import types
 import unittest
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 SRC = Path(__file__).resolve().parent.parent / "custom_components" / "haier_modbus"
 
@@ -48,12 +48,17 @@ class _Finder:
 
 
 sys.meta_path.insert(0, _Finder())
-importlib.import_module("homeassistant.util.dt").parse_date = date.fromisoformat
+_dt = importlib.import_module("homeassistant.util.dt")
+_dt.parse_date = date.fromisoformat
+_dt.parse_datetime = datetime.fromisoformat
+_dt.as_local = lambda value: value
 _pkg = types.ModuleType("haier_sim")
 _pkg.__path__ = [str(SRC)]
 sys.modules["haier_sim"] = _pkg
 pv = importlib.import_module("haier_sim.pv")
 emergency = importlib.import_module("haier_sim.emergency")
+legionella = importlib.import_module("haier_sim.legionella")
+visit = importlib.import_module("haier_sim.visit")
 C = importlib.import_module("haier_sim.const")
 
 
@@ -92,10 +97,13 @@ class Sim:
         self.co = MagicMock()
         self.co.entry.options = self.opts
         self.co.entry.entry_id = "x"
-        self.co.legionella.active = False
         self.co.write_value = self._write
+        self.co.set_options = self.opts.update
         self.hass = MagicMock()
         self.hass.states.get = self._state
+        self.hass.config.language = "de"
+        self.hass.services.async_call = AsyncMock()
+        self.extra_k = 0.0   # laufende Entnahme in K/h
         self.restart()
 
     @staticmethod
@@ -105,7 +113,10 @@ class Sim:
 
     def _state(self, eid):
         h = self.now.hour + self.now.minute / 60
-        fn, unit = {"s": (self.surplus, "W"), "b": (self.charge, "W"), "soc": (self.soc, "%")}[eid]
+        known = {"s": (self.surplus, "W"), "b": (self.charge, "W"), "soc": (self.soc, "%")}
+        if eid not in known:
+            return None
+        fn, unit = known[eid]
         value = fn(h)
         return _State("unavailable" if value is None else value, unit)
 
@@ -133,7 +144,10 @@ class Sim:
 
         self.pv = pv.PvController(self.hass, Store)
         self.em = emergency.EmergencyController(self.hass, Store)
+        self.leg = legionella.LegionellaController(self.hass, Store)
+        self.visit = visit.VisitController(self.hass, Store)
         self.co.pv, self.co.emergency = self.pv, self.em
+        self.co.legionella, self.co.visit = self.leg, self.visit
 
     @property
     def water(self):
@@ -164,7 +178,10 @@ class Sim:
 
     def _heat(self, minutes):
         k = 3.0 * minutes / 60 if self.on else -0.1 * minutes / 60
-        if self.on and self.bottom < self.top:
+        if self.on and self.reg[C.REG_FUNCTION] & C.BIT_BOOST:
+            k += 6.0 * minutes / 60   # Heizstab 1500 W an rund 200 l
+        k -= self.extra_k * minutes / 60
+        if self.on and k > 0 and self.bottom < self.top:
             self.bottom += 2 * k
         else:
             self.top += k
@@ -176,8 +193,8 @@ class Sim:
                 del self.draws[i]
                 break
 
-    def run(self, until):
-        end = self._at(until)
+    def run(self, until, day=28):
+        end = self._at(until, day)
 
         async def go():
             while self.now < end:
@@ -187,8 +204,11 @@ class Sim:
                     C.REG_TANK_BOTTOM: int(self.bottom),
                     C.REG_STATUS: C.STATUS_HEATPUMP if self.on else 0,
                 })
-                await self.pv.async_evaluate(self.co, dict(self.reg), self.now)
-                await self.em.async_evaluate(self.co, dict(self.reg))
+                regs = dict(self.reg)
+                await self.leg.async_evaluate(self.co, regs, self.now)
+                await self.visit.async_evaluate(self.co, regs, self.now)
+                await self.pv.async_evaluate(self.co, regs, self.now)
+                await self.em.async_evaluate(self.co, regs)
                 state = self.pv.status["state"]
                 if not self.states_seen or self.states_seen[-1] != state:
                     self.states_seen.append(state)

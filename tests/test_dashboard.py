@@ -23,5 +23,17 @@ class Tap(unittest.TestCase):
             self.assertNotRegex(handler, r"(?<![\w$.])event\b")
 
 
+class Besuch(unittest.TestCase):
+    def test_bedienung_in_jedem_pv_modus(self):
+        for with_pv, executor in ((False, False), (True, False), (True, True)):
+            for lang in ("de", "en"):
+                config = json.dumps(layout.build_layout(
+                    lambda d, k: f"{d}.{k}", lang, with_pv, "/x", executor=executor))
+                for entity in ("switch.visit_enabled", "switch.visit_heater", "number.visit_temp",
+                               "number.visit_days", "datetime.visit_start", "datetime.visit_end",
+                               "sensor.visit_status"):
+                    self.assertIn(f'"entity": "{entity}"', config)
+
+
 if __name__ == "__main__":
     unittest.main()

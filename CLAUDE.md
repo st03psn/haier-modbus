@@ -18,15 +18,16 @@ custom_components/haier_modbus/
   pv.py            PV-Überschuss-Regelung (nur Coordinator-Modus) – 2 Schichten
   emergency.py     Notfall-Nachheizung ECO→AUTO bei kritischer Wassertemperatur
   legionella.py    Legionellen-Watchdog (periodische thermische Desinfektion)
+  visit.py         Besuchsmodus (Zeitraum mit Besuchstemperatur, Heizstab-Hilfe, Telefon-Nachricht)
   energy.py        Energie-Akkumulator + COP/JAZ (Registerwärme roh gespeichert, Korrektur beim Auslesen)
   heat_factor.py   Korrekturfaktor des Wärmeregisters, im Betrieb ermittelt (#27; ohne HA-Abhängigkeit)
   config_flow.py   Setup-Assistent + Options-Flow (alles über die UI)
-  number/sensor/select/switch/binary_sensor/water_heater.py   Entitäten
+  number/sensor/select/switch/binary_sensor/time/datetime/water_heater.py   Entitäten
   dashboard.py     Registrierung des mitgelieferten Storage-Dashboards + Dienst rebuild_dashboard
   dashboard_layout.py  Layout (Platzhalter @E:…@ für Entitäten, §…§ für de/en-Texte);
                        Speicher-Grafik = button-card-JS aus _tank_js/coil_markup, Tipp→Verlauf via _JS_MI
   const.py         Register-Karte, Options-Keys, Defaults
-tests/               Simulation von pv.py/emergency.py und Wärmekorrektur ohne HA
+tests/               Simulation der Regelung (alle Controller) und Wärmekorrektur ohne HA
 docs/
   register-map.md     Modbus-Register (Quelle: Hersteller-PDF im selben Ordner)
   geraete-grenzen.md  Temperatur-/Leistungsgrenzen des Geräts – VOR Regelungsarbeit lesen
@@ -37,13 +38,14 @@ docs/
 tools/gen_model_svgs.py  Generator der Einzelbilder (nutzt dashboard_layout.coil_markup)
 ```
 
-Die drei Controller (`pv`, `emergency`, `legionella`) werden vom Coordinator **in dieser
-Reihenfolge** je Poll ausgewertet: Legionellen zuerst (besitzt bei aktivem Lauf Sollwert und
-Modus), dann PV, dann Notheizung. Wer schreibt, tritt zurück, wenn ein höher priorisierter
+Die vier Controller werden vom Coordinator je Poll in dieser Reihenfolge ausgewertet: Legionellen
+(besitzt bei aktivem Lauf Sollwert und Modus), Besuchsmodus (`visit`, besitzt beides im
+Besuchszeitraum), PV, Notheizung. Wer schreibt, tritt zurück, wenn ein höher priorisierter
 Controller aktiv ist.
 
 **Auswertungsreihenfolge ≠ Rangfolge für Reg 1 (Modus).** Für den geschriebenen Wert gilt
-`legionella > emergency > pv` — Notheizung wird zwar zuletzt ausgewertet, hat damit aber
+`legionella > visit > emergency > pv` (im Besuch läuft das Gerät durchgehend in AUTO, die
+Notheizung pausiert; `visit` hat eine eigene Heizstab-Hilfe) — Notheizung wird zwar zuletzt ausgewertet, hat damit aber
 je Poll das letzte Wort über Reg 1: `pv._apply_mode` tritt zurück, wenn `emergency.active`
 gilt, `emergency` selbst kennt PV dagegen nicht und schreibt unabhängig vom PV-Zyklus,
 sobald die Kritisch-Schwelle unterschritten ist. Bewusst so belassen (Entscheidung
@@ -139,7 +141,7 @@ Diese Punkte haben in der Vergangenheit reale Fehler verursacht:
 
 ## Testen
 
-CI fährt nur `hassfest` + HACS-Validierung. Die Regelung (`pv.py`, `emergency.py`) wird lokal in
+CI fährt nur `hassfest` + HACS-Validierung. Die Regelung wird lokal in
 `tests/` simuliert: echte Logik, gestubbtes HA, einfaches Gerätemodell. `test_modbus_client.py`
 braucht `pip install pymodbus serialx` und wird sonst übersprungen.
 Vor jedem Commit mindestens:
