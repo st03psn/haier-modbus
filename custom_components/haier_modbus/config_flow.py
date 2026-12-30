@@ -939,8 +939,10 @@ class HaierModbusOptionsFlow(config_entries.OptionsFlow):
                 selector.NumberSelectorConfig(min=visit.temp_min(o), max=WP_MAX_TEMP, step=1,
                                               unit_of_measurement="°C",
                                               mode=selector.NumberSelectorMode.SLIDER)),
-            vol.Optional(CONF_VISIT_HEATER,
-                         default=o.get(CONF_VISIT_HEATER, DEFAULT_VISIT_HEATER)): bool,
+            # Braucht die PV-Regelung samt Überschuss-Sensor.
+            **({vol.Optional(CONF_VISIT_HEATER,
+                             default=o.get(CONF_VISIT_HEATER, DEFAULT_VISIT_HEATER)): bool}
+               if o.get(CONF_PV_MODE) == PV_MODE_COORDINATOR else {}),
             vol.Optional(CONF_VISIT_NOTIFY, default=list(o.get(CONF_VISIT_NOTIFY) or [])):
                 _notify_selector(self.hass),
         })

@@ -5,7 +5,7 @@ Nennenswerte Änderungen dieser Integration. Format lose nach
 1. Stelle**, **Feature = 2. Stelle**, **Bugfix/Verfeinerung = 3. Stelle**. Vollständige Notizen auch in den
 [GitHub-Releases](https://github.com/st03psn/haier-modbus/releases).
 
-## [2.7.0] - Vorabversion
+## [2.9.0] - Vorabversion
 
 **USB/RS485-Adapter an einem ESPHome-Gerät, z. B. Home Assistant Connect AUX-2 (#42).**
 
@@ -16,7 +16,28 @@ Nennenswerte Änderungen dieser Integration. Format lose nach
   Portliste. ESPHome-Ports stehen dort mit Namen, freie Eingabe bleibt möglich.
 - Andere serielle Adressen (`socket://`, `rfc2217://`) laufen dort ebenfalls über die neue
   Bibliothek `serialx`. Direkt angeschlossene USB-Adapter und TCP-Konverter sind unverändert.
-- Getestet wird das seit der Vorabversion 2.5.0b1. Der Besuchsmodus aus 2.6.0 und 2.6.1 ist mit dabei.
+- Getestet wird das seit der Vorabversion 2.5.0b1. Die
+  Neuerungen bis 2.8.0 sind mit dabei. Die Nummer 2.7.0 gab es nur als Vorabversion.
+
+## [2.8.0] - 2026-12-30
+
+**Heizstab automatisch nur noch mit PV-Überschuss.**
+
+- **Neuer Schalter „Heizstab bei PV-Überschuss“ (Vorgabe aus):** Im Besuch und während einer
+  Notheizung hilft der Heizstab beim Nachheizen mit, solange der Überschuss über der Boost-Schwelle
+  liegt. An normalen Tagen bleibt er aus. Hausakku und Vorrang-Sperre gehen wie bisher vor. Nötig ist
+  die PV-Regelung (Coordinator) mit Überschuss-Sensor.
+- **Geändert:** Die Heizstab-Hilfe aus 2.6.0 schaltete den Heizstab bei knappem Warmwasser auch mit
+  Netzstrom ein. Das entfällt. Stattdessen kommt eine Nachricht, und du entscheidest selbst mit dem
+  Schalter *Boost*. Eine zweite Nachricht meldet, wenn das Wasser wieder warm ist.
+- Steht die *Eskalation bei hohem Überschuss* auf *Boost*, hilft der Heizstab jetzt auch im Besuch
+  und bei Notheizung. Bisher pausierte er dort.
+- **Behoben:** Lief der Heizstab mit PV-Überschuss, als die Notheizung ansprang, blieb er bis zu
+  deren Ende an, auch ohne Überschuss.
+- Angepasste Dashboards bekommen wegen des umbenannten Schalters den üblichen Hinweis unter
+  Reparaturen.
+
+Die serielle Anbindung über ESPHome-Geräte (#42, Vorabversion 2.7.0b1) ist hier **nicht** enthalten.
 
 ## [2.6.1] - 2026-12-30
 

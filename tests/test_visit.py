@@ -234,75 +234,160 @@ class Halten(unittest.TestCase):
 
 
 class _Heizstab(unittest.TestCase):
+    ON = {C.CONF_VISIT_HEATER: True}
+
     def boost(self, s):
         return [(t, bool(v & C.BIT_BOOST)) for t, r, v in s.writes if r == C.REG_FUNCTION]
 
     def calls(self, s):
         return [c.args[:3] for c in s.hass.services.async_call.await_args_list]
 
-    def big_draw(self, **options):
-        s = Sim(top=60, bottom=60, **guests(**options)).run("13:00")
+    def texts(self, s):
+        return [c[2]["message"] for c in self.calls(s)]
+
+    def big_draw(self, surplus=0, **options):
+        s = Sim(top=60, bottom=60, soc=100, surplus=surplus, **guests(**options)).run("13:00")
         s.top, s.bottom = 39.5, 20.0
         return s
 
 
+def sunny(sim, start=13, end=16, watts=2500):
+    """Einspeisung: Sonne von ``start`` bis ``end``, abzüglich des laufenden Heizstabs."""
+    sim.surplus = lambda h: (watts if start <= h < end else 0) - (
+        1500 if sim.reg[C.REG_FUNCTION] & C.BIT_BOOST else 0)
+    return sim
+
+
 class Heizstab(_Heizstab):
-    """Hilfe ab der Notfall-Schwelle (Sim: Tank oben ≤ 40 °C) bis 5 K darüber."""
+    """Automatisch nur mit PV-Überschuss (v2.8.0), sonst nur von Hand."""
 
-    def test_hilft_bis_notfall_plus_5(self):
-        s = self.big_draw().run("13:02")
-        self.assertEqual(s.visit.status["state"], "heater")
+    def test_ohne_ueberschuss_nie(self):
+        for heater in (True, False):
+            s = self.big_draw(**{C.CONF_VISIT_HEATER: heater}).run("23:00")
+            self.assertEqual(self.boost(s), [])
+            self.assertGreaterEqual(s.water, 59)
+
+    def test_im_besuch_mit_ueberschuss(self):
+        s = sunny(self.big_draw(**self.ON)).run("13:30")
+        self.assertEqual(self.boost(s)[0][1], True)
+        self.assertEqual((s.visit.status["state"], s.pv.status["heater"]), ("heater", True))
         s.run("23:00")
-        self.assertEqual([on for _, on in self.boost(s)], [True, False])
+        self.assertEqual([on for _, on in self.boost(s)], [True, False])   # kein Takten
         self.assertEqual(s.reg[C.REG_FUNCTION], 1)
-        texts = [c[2]["message"] for c in self.calls(s)]
-        self.assertEqual(len(texts), 2)
-        self.assertIn("bis 45 °C", texts[0])
-        self.assertIn("45 °C", texts[1])
 
-    def test_ueber_der_schwelle_nie(self):
-        s = Sim(top=60, bottom=60, draws=[("13:00", 15)], **guests()).run("23:00")
-        self.assertEqual((self.boost(s), self.calls(s)), ([], []))
+    def test_vorgabe_aus(self):
+        s = sunny(self.big_draw()).run("23:00")
+        self.assertEqual(self.boost(s), [])
 
-    def test_abgeschaltet(self):
-        s = self.big_draw(**{C.CONF_VISIT_HEATER: False}).run("23:00")
-        self.assertEqual((self.boost(s), self.calls(s)), ([], []))
-        self.assertGreaterEqual(s.water, 59)
+    def test_boost_eskalation_gilt_auch_im_besuch(self):
+        s = sunny(self.big_draw(**{C.CONF_PV_ESCALATION: C.PV_ESC_BOOST})).run("14:00")
+        self.assertEqual([on for _, on in self.boost(s)], [True])
 
-    def test_waehrend_der_hilfe_abgeschaltet(self):
-        s = self.big_draw().run("13:05")
+    def test_aus_sobald_der_ueberschuss_weg_ist(self):
+        s = sunny(self.big_draw(**self.ON), end=14).run("13:59")
+        self.assertTrue(s.reg[C.REG_FUNCTION] & C.BIT_BOOST)
+        s.run("14:02")
+        self.assertFalse(s.reg[C.REG_FUNCTION] & C.BIT_BOOST)
+        self.assertTrue(s.on)   # die WP heizt weiter
+
+    def test_aus_am_ziel_und_nicht_zum_warmhalten(self):
+        s = sunny(self.big_draw(**self.ON), end=24).run("23:00")
+        self.assertEqual([on for _, on in self.boost(s)], [True, False])
+        self.assertTrue(60 <= s.runs[-1]["water"] < 61.5, s.runs)
+
+    def test_knapper_ueberschuss_reicht_nicht(self):
+        s = sunny(self.big_draw(**self.ON), watts=1500).run("16:00")
+        self.assertEqual(self.boost(s), [])
+
+    def test_hausakku_hat_vorrang(self):
+        s = sunny(self.big_draw(**self.ON))
+        s.soc, s.charge = (lambda h: 50), (lambda h: 2000)
+        s.run("16:00")
+        self.assertEqual(self.boost(s), [])
+
+    def test_vorrang_sperre_und_sensor_weg(self):
+        for broken in ("lock", "sensor"):
+            with self.subTest(broken):
+                s = sunny(self.big_draw(**self.ON)).run("13:30")
+                self.assertTrue(s.reg[C.REG_FUNCTION] & C.BIT_BOOST)
+                if broken == "lock":
+                    s.opts[C.CONF_PV_PRIORITY_LOCK] = "lock"
+                    old = s.hass.states.get
+                    on = type("S", (), {"state": "on", "attributes": {}})()
+                    s.hass.states.get = lambda e: on if e == "lock" else old(e)
+                else:
+                    s.surplus = lambda h: None
+                s.run("13:32")
+                self.assertFalse(s.reg[C.REG_FUNCTION] & C.BIT_BOOST)
+
+    def test_sperre_mit_gemessener_heizstab_leistung(self):
+        """0 W + gemessene 1900 W lägen über der Schwelle: Die Sperre muss trotzdem greifen."""
+        s = self.big_draw(**self.ON, **{C.CONF_PV_POWER_ENTITY: "p", C.CONF_PV_PRIORITY_LOCK: "l"})
+        old, state = s.hass.states.get, lambda v: type("S", (), {"state": v, "attributes": {}})()
+        locked = []
+        s.hass.states.get = lambda e: (
+            state("on" if locked else "off") if e == "l"
+            else state("2300" if s.reg[C.REG_FUNCTION] & C.BIT_BOOST else "400") if e == "p"
+            else old(e))
+        sunny(s).run("13:30")
+        self.assertTrue(s.reg[C.REG_FUNCTION] & C.BIT_BOOST)
+        locked.append(1)
+        s.run("13:32")
+        self.assertFalse(s.reg[C.REG_FUNCTION] & C.BIT_BOOST)
+
+    def test_auch_ohne_laufende_wp(self):
+        s = self.big_draw(**self.ON)
+        s.compressor = False
+        sunny(s).run("13:30")
+        self.assertEqual((s.on, bool(s.reg[C.REG_FUNCTION] & C.BIT_BOOST)), (False, True))
+
+    def test_abgeschaltet_waehrend_er_laeuft(self):
+        s = sunny(self.big_draw(**self.ON)).run("13:30")
         s.opts[C.CONF_VISIT_HEATER] = False
-        s.run("13:06")
+        s.run("13:31")
         self.assertEqual(s.reg[C.REG_FUNCTION], 1)
 
     def test_neustart_raeumt_das_bit(self):
-        s = self.big_draw().run("13:05")
+        s = sunny(self.big_draw(**self.ON), end=14).run("13:30")
         s.restart()
-        s.run("23:00")
+        s.surplus = lambda h: 0
+        s.run("13:31")
         self.assertEqual(s.reg[C.REG_FUNCTION], 1)
-        self.assertEqual(len(self.calls(s)), 2)
+
+    def test_besuch_endet_mit_heizstab(self):
+        s = sunny(self.big_draw(**self.ON)).run("13:30")
+        s.opts.update(visit.turn_off(s.opts, s.now))
+        s.run("13:32")
+        self.assertEqual((s.visit.status["state"], s.reg[C.REG_FUNCTION]), ("ending", 1))
 
     def test_boost_von_hand_bleibt(self):
-        s = Sim(top=60, bottom=60, **guests())
+        """Mit und ohne Überschuss, auch bei stehender WP: Der Nutzer entscheidet."""
+        for sun in (False, True):
+            s = Sim(top=60, bottom=60, soc=100, **guests(**self.ON))
+            s.reg[C.REG_FUNCTION] = 1 | C.BIT_BOOST
+            s.run("13:00")
+            s.top, s.bottom = 39.5, 20.0
+            if sun:
+                s.surplus = lambda h: 3000 if h < 15 else 0
+            s.run("18:05", 30)
+            self.assertEqual(self.boost(s), [])
+            self.assertTrue(s.reg[C.REG_FUNCTION] & C.BIT_BOOST)
+
+    def test_update_von_2_6_raeumt_die_alte_hilfe(self):
+        s = self.big_draw().run("13:05")
         s.reg[C.REG_FUNCTION] = 1 | C.BIT_BOOST
-        s.run("13:00")
-        s.top, s.bottom = 39.5, 20.0
-        s.run("23:00")
-        self.assertEqual((self.boost(s), self.calls(s)), ([], []))
-
-    def test_pv_boost_wird_abgeloest(self):
-        s = Sim(top=52, bottom=50, surplus=4000, soc=100, start="11:30",
-                **guests(**{C.CONF_PV_ESCALATION: C.PV_ESC_BOOST})).run("11:59")
+        key = next(k for k in s.stores if "visit" in k)
+        s.stores[key] = {**s.stores[key], "heater_owned": True}
+        s.restart()
+        s.run("13:06")
+        self.assertEqual(s.reg[C.REG_FUNCTION], 1)
+        s.reg[C.REG_FUNCTION] = 1 | C.BIT_BOOST   # danach gilt: von Hand bleibt
+        s.restart()
+        s.run("13:10")
         self.assertTrue(s.reg[C.REG_FUNCTION] & C.BIT_BOOST)
-        s.run("12:05")
-        self.assertFalse(s.reg[C.REG_FUNCTION] & C.BIT_BOOST)
-
-    def test_hohe_notfall_schwelle_laesst_ihn_nicht_an(self):
-        s = Sim(top=58, bottom=57, **guests(**{C.CONF_EMERGENCY_CRITICAL: 70})).run("20:00")
-        self.assertEqual(self.boost(s), [])
 
     def test_notheizung_uebergibt(self):
-        """ELEC-Notheizung läuft schon: WP übernimmt, Heizstab nur bis Schwelle + 5 K."""
+        """ELEC-Notheizung läuft schon: Im Besuch übernimmt die WP, der Heizstab bleibt aus."""
         s = Sim(top=39, bottom=25, start="11:30", eco_start=False,
                 **OFF, **guests(end="22:00", end_day=28,
                                 **{C.CONF_EMERGENCY_MODE: C.EMERGENCY_MODE_ELEC})).run("11:59")
@@ -311,11 +396,87 @@ class Heizstab(_Heizstab):
         self.assertEqual((s.reg[C.REG_MODE], s.em.active), (AUTO, False))
         s.run("22:10")
         self.assertEqual((s.reg[C.REG_SET_TEMP], s.reg[C.REG_MODE]), (50, ECO))
+        self.assertEqual(self.boost(s), [])
+
+
+class Notheizung(_Heizstab):
+    """Heizstab bei Überschuss während der Notheizung, ohne Besuch."""
+
+    def emergency(self, **options):
+        return Sim(top=39, bottom=25, soc=100, start="18:30", eco_start=False,
+                   **{C.CONF_PV_GOAL_ENABLED: False, **options})
+
+    def test_mit_ueberschuss(self):
+        s = sunny(self.emergency(**self.ON), start=18, end=21).run("19:00")
+        self.assertTrue(s.em.active)
+        self.assertEqual((s.pv.status["state"], [on for _, on in self.boost(s)]), ("boost", [True]))
+        s.run("23:50")
+        self.assertFalse(s.em.active)
         self.assertEqual([on for _, on in self.boost(s)], [True, False])
+        self.assertEqual((s.reg[C.REG_FUNCTION], s.reg[C.REG_MODE]), (1, ECO))
+
+    def test_ohne_schalter_ohne_ueberschuss_oder_in_elec(self):
+        for options, sun in (({}, True), (self.ON, False),
+                             ({**self.ON, C.CONF_EMERGENCY_MODE: C.EMERGENCY_MODE_ELEC}, True)):
+            s = self.emergency(**options)
+            if sun:
+                sunny(s, start=18, end=21)
+            s.run("20:00")
+            self.assertTrue(s.em.active)
+            self.assertEqual(self.boost(s), [])
+
+    def test_ohne_ueberschuss_geht_ein_laufender_heizstab_aus(self):
+        s = sunny(Sim(top=52, bottom=50, soc=100, start="10:00", eco_start=False,
+                      **{C.CONF_PV_ESCALATION: C.PV_ESC_BOOST}), start=10, end=12).run("11:30")
+        self.assertTrue(s.reg[C.REG_FUNCTION] & C.BIT_BOOST)
+        s.top, s.bottom = 38, 20
+        s.reg[C.REG_MODE] = ECO
+        s.run("11:32")
+        self.assertTrue(s.em.active)
+        s.run("12:02")
+        self.assertEqual((s.em.active, s.reg[C.REG_FUNCTION]), (True, 1))
+
+    def test_ausserhalb_bleibt_er_aus(self):
+        """Der Schalter gilt nur für Besuch und Notheizung, nicht für normale PV-Tage."""
+        s = Sim(top=52, bottom=50, surplus=4000, soc=100, **self.ON).run("20:00")
+        self.assertEqual((len(s.runs) > 0, self.boost(s)), (True, []))
 
 
 class Meldung(_Heizstab):
-    """Ziele der Nachricht."""
+    """Knappes Warmwasser im Besuch: eine Nachricht, danach Entwarnung."""
+
+    def test_knapp_und_wieder_warm(self):
+        s = self.big_draw().run("23:00")
+        texts = self.texts(s)
+        self.assertEqual(len(texts), 2)
+        self.assertIn("39 °C", texts[0])
+        self.assertIn("schalte Boost", texts[0])
+        self.assertIn("wieder 45 °C", texts[1])
+        self.assertNotIn("Boost", texts[1])
+
+    def test_boost_von_hand_eingeschaltet(self):
+        s = self.big_draw().run("13:05")
+        s.reg[C.REG_FUNCTION] = 1 | C.BIT_BOOST
+        s.run("23:00")
+        self.assertIn("noch eingeschaltet", self.texts(s)[1])
+
+    def test_pv_heizstab_ist_nicht_von_hand(self):
+        s = sunny(self.big_draw(**self.ON), end=24).run("23:00")
+        self.assertNotIn("Boost", self.texts(s)[1])
+
+    def test_normale_entnahme_meldet_nicht(self):
+        s = Sim(top=60, bottom=60, draws=[("13:00", 15)], **guests()).run("23:00")
+        self.assertEqual(self.calls(s), [])
+
+    def test_hohe_schwelle_meldet_nicht_am_ziel(self):
+        s = Sim(top=58, bottom=57, **guests(**{C.CONF_EMERGENCY_CRITICAL: 70})).run("20:00")
+        self.assertEqual(self.calls(s), [])
+
+    def test_neustart_meldet_nicht_doppelt(self):
+        s = self.big_draw().run("13:05")
+        s.restart()
+        s.run("23:00")
+        self.assertEqual(len(self.calls(s)), 2)
 
     def test_telefon_dienst(self):
         s = self.big_draw(**{C.CONF_VISIT_NOTIFY: ["notify.mobile_app_handy", "notify.andere"]})
