@@ -22,13 +22,17 @@ class Halten(unittest.TestCase):
     def regs(self, s):
         return s.reg[C.REG_SET_TEMP], s.reg[C.REG_MODE]
 
+    def setpoints(self, s):
+        return [v for _, r, v in s.writes if r == C.REG_SET_TEMP]
+
     def test_ganzer_besuch_und_zurueck_auf_normal(self):
         s = Sim(**guests()).run("11:59")
         self.assertEqual((s.visit.status["state"], s.writes), ("planned", []))
         s.run("12:10")
-        self.assertEqual(self.regs(s), (65, AUTO))
+        self.assertEqual(self.regs(s), (60, AUTO))   # oben 52 °C: startet ohne Starthilfe
         self.assertEqual(s.pv.status["state"], "visit")
         s.run("23:00")
+        self.assertNotIn(65, self.setpoints(s))
         self.assertEqual((s.visit.status["state"], self.regs(s)), ("ready", (60, AUTO)))
         self.assertEqual(len(s.runs), 1)
         self.assertTrue(60 <= s.runs[0]["water"] < 61.5, s.runs)
@@ -42,7 +46,7 @@ class Halten(unittest.TestCase):
         self.assertFalse(s.pv.status["manual_hold"])
 
     def test_heizt_nachts_nach_dem_duschen_obwohl_oben_warm(self):
-        s = Sim(top=62, bottom=61, draws=[("22:00", 12)], **guests()).run("21:59")
+        s = Sim(top=63, bottom=61, draws=[("22:00", 12)], **guests()).run("21:59")
         self.assertEqual(s.runs, [])
         s.run("22:10")
         # Tank oben ist noch warm: Mit Sollwert 60 bliebe das Gerät aus (5 K, s. Gerätegrenzen).
@@ -51,7 +55,37 @@ class Halten(unittest.TestCase):
         self.assertTrue(s.on)
         self.assertEqual(s.visit.status["state"], "heating")
         s.run("06:00", 29)
-        self.assertGreaterEqual(s.runs[0]["water"], 60)
+        self.assertTrue(60 <= s.runs[0]["water"] < 61.5, s.runs)
+        self.assertEqual(self.setpoints(s), [60, 65, 60])   # bis zum Ziel nicht gewechselt
+        self.assertEqual(self.regs(s), (60, AUTO))
+
+    def test_starthilfe_nur_wenn_oben_zu_warm(self):
+        for top, bottom, want in ((55, 51, 60), (56.5, 51, 65), (50, 46, 60), (58, 40, 65)):
+            with self.subTest(top=top):
+                s = Sim(top=top, bottom=bottom, start="11:59", **guests()).run("12:10")
+                self.assertEqual((s.reg[C.REG_SET_TEMP], s.on), (want, True))
+                s.run("23:30")
+                self.assertEqual((len(s.runs), self.regs(s)), (1, (60, AUTO)))
+                self.assertTrue(60 <= s.runs[0]["water"] < 61.5, s.runs)
+
+    def test_verdichter_faellt_mitten_im_aufheizen_aus(self):
+        """Oben inzwischen zu warm für einen Neustart mit 60 °C: Starthilfe übernimmt."""
+        s = Sim(top=54, bottom=40, start="11:59", **guests()).run("15:00")
+        self.assertEqual((s.on, s.reg[C.REG_SET_TEMP]), (True, 60))
+        s.top, s.bottom = 57, 53
+        s.on = False
+        s.run("15:10")
+        self.assertEqual((s.on, s.reg[C.REG_SET_TEMP]), (True, 65))
+        s.run("23:00")
+        self.assertEqual(self.regs(s), (60, AUTO))
+        self.assertGreaterEqual(s.runs[-1]["water"], 60)
+
+    def test_laufender_pv_zyklus_wird_nicht_abgesenkt(self):
+        s = Sim(top=52, bottom=50, surplus=2000, soc=100, start="10:00", **guests()).run("11:59")
+        self.assertEqual((s.on, s.reg[C.REG_SET_TEMP]), (True, 65))
+        n = len(self.setpoints(s))
+        s.run("23:00")
+        self.assertEqual((len(s.runs), self.setpoints(s)[n:]), (1, [60]))
 
     def test_besuchstemperatur_65(self):
         s = Sim(**guests(**{C.CONF_VISIT_TEMP: 65})).run("23:00")
@@ -66,6 +100,16 @@ class Halten(unittest.TestCase):
         s = Sim(top=54, bottom=54, **guests(**{C.CONF_VISIT_TEMP: 45, C.CONF_PV_TEMP_BASE: 55}))
         s.run("13:00")
         self.assertEqual(self.regs(s), (55, AUTO))
+
+    def test_untergrenze_der_einstellung(self):
+        o = {C.CONF_VISIT_TEMP: 48, C.CONF_PV_TEMP_BASE: 52}
+        for mode, want in ((C.PV_MODE_COORDINATOR, (52, 52)), (C.PV_MODE_EXECUTOR, (52, 52)),
+                           (C.PV_MODE_OFF, (C.VISIT_TEMP_MIN, 48))):
+            o[C.CONF_PV_MODE] = mode
+            self.assertEqual((visit.temp_min(o), visit.temp(o)), want)
+        o.update({C.CONF_PV_MODE: C.PV_MODE_COORDINATOR, C.CONF_PV_TEMP_BASE: 40})
+        self.assertEqual(visit.temp_min(o), C.VISIT_TEMP_MIN)   # Normal darunter: feste Grenze
+        self.assertEqual((visit.temp_min({}), visit.temp({})), (C.VISIT_TEMP_MIN, 60))
 
     def test_temperatur_im_besuch_erhoeht(self):
         s = Sim(top=60.5, bottom=60.5, **guests()).run("12:30")
@@ -146,7 +190,7 @@ class Halten(unittest.TestCase):
         s = Sim(**guests(end="20:00", end_day=28)).run("11:59")
         s.fail_writes = 5
         s.run("12:10")
-        self.assertEqual(self.regs(s), (65, AUTO))
+        self.assertEqual(self.regs(s), (60, AUTO))
         s.run("19:59")
         s.fail_writes = 5
         s.run("20:10")

@@ -5,6 +5,16 @@ Nennenswerte Änderungen dieser Integration. Format lose nach
 1. Stelle**, **Feature = 2. Stelle**, **Bugfix/Verfeinerung = 3. Stelle**. Vollständige Notizen auch in den
 [GitHub-Releases](https://github.com/st03psn/haier-modbus/releases).
 
+## [2.6.1] - 2026-12-30
+
+- **Besuchsmodus:** Der Sollwert geht jetzt direkt auf die Besuchstemperatur statt zum Starten immer
+  auf 65 °C. Die 65 °C stellt die Integration nur noch ein, wenn der Speicher unten schon kalt, oben
+  aber noch zu warm für den Start ist, z. B. nach dem Duschen. Geheizt wird wie bisher nur bis zur
+  Besuchstemperatur.
+- **Untergrenze:** Mit PV-Modus lässt sich die Besuchstemperatur nicht mehr unter die
+  Normal-Zieltemperatur stellen. Liegt sie schon darunter, gilt die Normal-Zieltemperatur, und die
+  Anzeige zeigt das auch so.
+
 ## [2.6.0] - 2026-12-30
 
 **Besuchsmodus: für ein paar Tage mehr Warmwasser.**

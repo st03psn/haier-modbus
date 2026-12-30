@@ -334,8 +334,8 @@ zweiter Bus-Master). Beispiel-Automation siehe [`docs/pv-executor-evcc.md`](docs
 ## Besuchsmodus
 
 Ab v2.6.0. Für Tage, an denen deutlich mehr Warmwasser gebraucht wird als sonst: Die Integration
-hält den Speicher im Besuchszeitraum rund um die Uhr auf der Besuchstemperatur (45–65 °C, Vorgabe
-60 °C), notfalls mit Netzstrom und in jedem PV-Modus.
+hält den Speicher im Besuchszeitraum rund um die Uhr auf der Besuchstemperatur (Vorgabe
+60 °C, höchstens 65 °C, mit PV-Modus nicht unter der Normal-Zieltemperatur), notfalls mit Netzstrom und in jedem PV-Modus.
 
 **Einschalten** (Dashboard-Abschnitt „Besuch“ oder Geräteseite):
 - **Ab sofort für x Tage:** *Dauer* einstellen, *Besuchsmodus* einschalten.
@@ -347,7 +347,7 @@ selbst aus. Danach gilt mit PV-Regelung wieder Normal/ECO, sonst der Sollwert un
 
 | | |
 |---|---|
-| **Nachheizen** | ab 5 °C unter der Besuchstemperatur, nur mit der Wärmepumpe. Zum Starten steht der Sollwert auf 65 °C, sonst bliebe das Gerät aus, solange der Speicher oben noch warm ist. |
+| **Nachheizen** | ab 5 °C unter der Besuchstemperatur, nur mit der Wärmepumpe. Der Sollwert ist die Besuchstemperatur. Nur wenn es unten schon kalt, oben aber noch zu warm für den Start ist, steht er für diesen Lauf auf 65 °C; geheizt wird auch dann nur bis zur Besuchstemperatur. |
 | **Heizstab-Hilfe** | abschaltbar (`switch.haier_hwhp_visit_heater`, Vorgabe an). Fällt die Temperatur trotzdem auf die *kritische Temperatur* der Notheizung (am dort gewählten Fühler), hilft der Heizstab mit, bis sie 5 °C darüber liegt. |
 | **Nachricht** | wenn der Heizstab zu helfen beginnt und wenn er wieder aus ist. Ziel unter *Konfigurieren → Besuchsmodus*, z. B. die Companion-App. Ohne Auswahl erscheint sie in Home Assistant. |
 | **Andere Funktionen** | PV-Regelung und Notheizung pausieren. Ein fälliger Legionellen-Lauf geht vor. Sollwert und Modus gehören so lange dem Besuchsmodus; von Hand geänderte Werte setzt er zurück. |
