@@ -339,8 +339,11 @@ class Tagesziel(unittest.TestCase):
         self.assertTime(s.runs[0]["start"], "16:00", "16:06")
 
     def test_20_zu_spaet_eingeschaltet(self):
-        s = Sim(start="18:30", eco_start=False).run("22:00")
+        s = Sim(top=52, bottom=40, start="18:30", eco_start=False).run("22:00")
         self.assertEqual(s.runs, [])
+        # Seit v2.8.2: bei 6 K unter dem Ziel wird auch ein verpasstes Ziel noch nachgeholt.
+        s = Sim(top=52, bottom=36, start="18:30", eco_start=False).run("22:00")
+        self.assertEqual(len(s.runs), 1)
 
     def test_21_akku_grenze_flattert_nicht(self):
         soc = lambda h: 95 if int(h * 60) % 2 else 94
@@ -420,6 +423,80 @@ class Tagesziel(unittest.TestCase):
                 C.REG_WATER_TEMP: 40}
         asyncio.run(s.pv.async_evaluate(s.co, data, s.now))
         self.assertEqual(s.reg[C.REG_SET_TEMP], 65)
+
+    # --- Nachheizen nach erreichtem Ziel (v2.8.2) ---
+    # Oben bleibt über 45 °C, das Gerät startet also nicht von selbst.
+    COOL = dict(top=52, bottom=50)
+
+    def test_31_abends_abgekuehlt_heizt_einmal_nach(self):
+        s = Sim(draws=[("19:00", 7)], **self.COOL).run("23:59")
+        self.assertEqual(len(s.runs), 1)
+        self.assertTime(s.runs[0]["start"], "19:03", "19:12")
+        self.assertTrue(50 <= s.runs[0]["water"] < 51.5, s.runs)
+        self.assertEqual((s.reg[C.REG_SET_TEMP], s.reg[C.REG_MODE]), (50, C.MODE_ECO))
+        self.assertTrue(s.pv.status["goal_reached"])
+        self.assertFalse(s.reg[C.REG_FUNCTION] & C.BIT_BOOST)
+
+    def test_32_ein_grad_zu_warm_heizt_nicht(self):
+        s = Sim(draws=[("19:00", 4.5)], **self.COOL).run("23:59")
+        self.assertEqual((int(s.water) >= 45, s.runs), (True, []))
+        s = Sim(draws=[("19:00", 5.3)], **self.COOL).run("19:30")   # knapp unter 45,0 °C
+        self.assertEqual(len(s.runs), 1)
+
+    def test_33_hoechstens_einmal_am_tag(self):
+        s = Sim(draws=[("16:00", 7), ("21:30", 7)], **self.COOL).run("23:59")
+        self.assertEqual(len(s.runs), 1)
+
+    def test_34_naechster_tag_wieder_moeglich(self):
+        s = Sim(draws=[("19:00", 7)], **self.COOL).run("23:59").run("18:30", 29)
+        s.draws = [(s._at("19:00", 29), 7)]
+        s.run("19:30", 29)
+        self.assertEqual(s.runs[0]["start"].day, 28)
+        self.assertGreater(s.runs[-1]["start"], s._at("19:00", 29))   # nach dem Tageslauf
+
+    def test_35_vor_der_frist_wartet_auf_sonne(self):
+        late = Sim(draws=[("11:00", 7)], **self.COOL).run("18:00")
+        self.assertEqual(len(late.runs), 1)
+        self.assertGreater(late.runs[0]["start"].strftime("%H:%M"), "12:00")
+        sun = Sim(draws=[("11:00", 7)], surplus=lambda h: 600 if h > 11.2 else 0, soc=100,
+                  **{C.CONF_PV_COLDSTART_DELTA: 30}, **self.COOL).run("12:00")
+        self.assertTime(sun.runs[0]["start"], "11:15", "11:30")
+        self.assertEqual(sun.pv.status["goal_reason"], "pv")
+
+    def test_36_lauf_ueber_mitternacht(self):
+        s = Sim(draws=[("23:50", 7)], **self.COOL).run("23:59").run("09:00", 29)
+        self.assertEqual(len(s.runs), 1)
+        self.assertEqual(s.runs[0]["end"].day, 29)
+        self.assertTrue(50 <= s.runs[0]["water"] < 51.5, s.runs)
+        self.assertEqual((s.reg[C.REG_SET_TEMP], s.reg[C.REG_MODE]), (50, C.MODE_ECO))
+
+    def test_37_nach_mitternacht_kein_start(self):
+        s = Sim(**self.COOL).run("23:59")
+        s.draws = [(s._at("00:30", 29), 7)]
+        s.run("09:30", 29)
+        self.assertEqual(s.runs, [])
+
+    def test_38_neustart_kein_zweites_nachheizen(self):
+        s = Sim(draws=[("16:00", 7)], **self.COOL).run("16:30")
+        self.assertTrue(s.on)
+        self.assertEqual(s.pv.status["goal_reason"], "reserve")
+        s.restart()
+        s.run("20:00")
+        self.assertTrue(50 <= s.runs[0]["water"] < 51.5, s.runs)
+        s.restart()
+        s.draws = [(s._at("21:00"), 7)]
+        s.run("23:59")
+        self.assertEqual(len(s.runs), 1)
+
+    def test_39_ohne_tagesziel_wie_bisher(self):
+        s = Sim(draws=[("19:00", 7)], **{C.CONF_PV_GOAL_ENABLED: False}, **self.COOL).run("23:59")
+        self.assertEqual((s.runs, s.writes), ([], []))
+
+    def test_40_eingriff_von_hand_bleibt(self):
+        s = Sim(draws=[("19:00", 7)], **self.COOL).run("18:00")
+        s.reg[C.REG_SET_TEMP] = 47
+        s.run("23:59")
+        self.assertEqual((s.runs, s.reg[C.REG_SET_TEMP]), ([], 47))
 
     def test_issue_41_wetter_wird_schlechter(self):
         """#41: Normal 50, Erhöht 54, Überschuss fällt bei 48 °C weg -> Lauf ging aus."""

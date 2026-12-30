@@ -234,6 +234,11 @@ gebaut, dass die Wärmepumpe nicht **taktet** (kurze Nachmittags-Kaltstarts) und
     65 °C), weil das Gerät sonst nicht startet. Liegt er oben schon 5 °C unter der
     Normal-Zieltemperatur, startet der Lauf direkt mit dieser (ab v2.8.1). Ohne Überschuss endet der Lauf trotzdem bei der
     Normal-Zieltemperatur; das Dashboard zeigt „Tagesziel: heizt bis 50 °C“.
+  - **Nachheizen (ab v2.8.2):** Fällt die Wassertemperatur danach 6 °C unter die
+    Normal-Zieltemperatur (z. B. auf 44 °C), heizt die WP noch einmal bis dorthin: vor der Frist
+    möglichst mit Sonne, danach sofort, notfalls mit Netzstrom. Höchstens einmal am Tag, letzter
+    Start vor Mitternacht. Das Gerät selbst startet in diesem Fall oft nicht, weil es nur den
+    oberen Fühler beachtet; eine große Zapfung am nächsten Morgen würde dann kalt.
   - Danach gilt wieder die normale Regelung mit Akku-Vorrang. Das Tagesziel ersetzt den
     Morgen-Start; dessen Uhrzeit bleibt der Tagesbeginn. Wer den Sollwert von Hand ändert,
     setzt die Starts bis zum nächsten Tag aus.
@@ -292,7 +297,7 @@ Beendet wird sie in beiden Fällen erst, wenn die Wassertemperatur wieder hoch g
 Den aktuellen Zustand zeigt der Diagnose-Sensor **„PV-Regelung Status"**
 (`sensor.haier_hwhp_pv_status`: Aus / Normal / Erhöht / Boost, Tagesziel offen/heizt, dazu Manueller Eingriff und
 „Laufender Zyklus gehalten", mit Überschuss/Sollwert/WP/Heizstab als Attributen,
-beim Tagesziel dazu `goal_reached`, `goal_latest_start` und `goal_reason` = `device`/`pv`/`deadline`); das
+beim Tagesziel dazu `goal_reached`, `goal_latest_start` und `goal_reason` = `device`/`pv`/`deadline`/`reserve`); das
 mitgelieferte Dashboard hat dafür eine eigene **PV-Sektion** (Status-Kachel +
 Logbuch-Verlauf).
 
@@ -591,6 +596,11 @@ precedence over the electric heater**:
     the run, because otherwise the unit does not start. If the top is already 5 °C below the
     normal target, the run starts directly with the normal target (since v2.8.1). Without surplus the run still ends at the
     normal target; the dashboard shows “Daily goal: heating to 50 °C”.
+  - **Reheating (since v2.8.2):** if the water then drops 6 °C below the normal target (e.g. to
+    44 °C), the pump heats back up to it once more: on surplus if possible before the deadline,
+    immediately after it, if necessary with grid power. At most once a day, last start before
+    midnight. The device itself often stays off in this case because it only looks at the upper
+    sensor; a large draw the next morning would then run cold.
   - Afterwards the regular control with battery priority applies. The goal replaces the morning
     start, whose time remains the beginning of the day. Changing the setpoint by hand suspends
     these starts until the next day.
@@ -648,7 +658,7 @@ once the water temperature has recovered.
 The diagnostic sensor **“PV control status”** (`sensor.haier_hwhp_pv_status`) shows the
 live state (off / base / normal / boost, daily goal open/heating, plus manual override and “active cycle held”,
 with surplus/setpoint/pump/heater attributes, and for the daily goal `goal_reached`,
-`goal_latest_start`, `goal_reason` = `device`/`pv`/`deadline`); the bundled dashboard has a dedicated PV
+`goal_latest_start`, `goal_reason` = `device`/`pv`/`deadline`/`reserve`); the bundled dashboard has a dedicated PV
 section for it. All thresholds, target temps and timings are editable in the Configure
 dialog; the **target temperatures, surplus thresholds and daily-plan figures**
 (cold-start threshold/deficit, daily start allowance, minimum run time, daily goal) are additionally

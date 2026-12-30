@@ -44,6 +44,11 @@ Speicher die Normal-Zieltemperatur erreichen – Warmwasser geht dabei vor Akku.
   ist – das ECO-Programm startet dann nicht (Live-Fall 28.12.: oben 52, unten 35 °C).
 - **Sollwert zum Starten (v2.8.1):** die Normal-Zieltemperatur, wenn Tank oben schon 5 K darunter
   liegt; sonst Erhöht als Starthilfe (s. ``_start_goal``).
+- **Nachheizen (v2.8.2):** Fällt das Wasser danach auf Ziel − ``_GOAL_RESERVE_K``, ist das Ziel
+  einmal am Tag wieder offen, jetzt bis Mitternacht (nach der Frist startet es sofort). Das Gerät
+  selbst sieht nur Tank oben und bliebe aus: Vor den drei kältesten Morgen vom 20.11. bis
+  27.12.2026 stand er abends bei 46–47 °C, das Mittel bei höchstens 44 °C. Der Lauf zieht Strom
+  fast nur vor, weil an allen fünf betroffenen Tagen ohnehin vor Sonnenaufgang geheizt wurde.
 - Danach gilt unverändert die Leiter mit Akku-Vorrang. Das Tagesziel ersetzt den Morgen-Start.
 
 **Abbruch-Schutz (v2.3.0, immer aktiv):** Ein laufender Erhöht-Zyklus wird nicht auf Normal
@@ -218,6 +223,9 @@ _GOAL_GRACE_H = 3
 # lohnt keinen Verdichterstart.
 _GOAL_DELTA_PV = 3
 _GOAL_DELTA_DEADLINE = 2
+# Nachheizen nach erreichtem Tagesziel (v2.8.2), K unter dem Ziel, bezogen auf Reg 7 (Mittelwert).
+# Bei 5 K löste es öfter aus, ohne einen kalten Morgen mehr abzufangen; bei 7 K zu selten.
+_GOAL_RESERVE_K = 6
 
 # Akku-Vorrang (v2.3.0): einmal aufgehoben, gilt er erst so viele Prozentpunkte unter
 # ``pv_battery_soc_limit`` wieder – sonst springt er an der Grenze im Minutentakt.
@@ -315,9 +323,10 @@ class PvController:
         self._dead_start_water: int | None = None
         self._dead_start_day = None
         # Tagesziel (v2.3.0). Persistiert: Tag, an dem das Ziel erreicht wurde, und Grund
-        # des laufenden, von uns dafür gestarteten Zyklus ("pv"/"deadline"). Ohne Letzteren
+        # des laufenden, von uns dafür gestarteten Zyklus ("pv"/"deadline"/"reserve"). Ohne Letzteren
         # hielte ``_hold_run`` nach einem Neustart 65 °C bis zum Laufende, auch aus dem Netz.
         self._goal_day = None
+        self._reserve_day = None               # Tag, an dem das Ziel wieder geöffnet wurde
         self._goal_run: str | None = None
         self._goal_cand: bool | None = None    # Entprellung des PV-Starts
         self._goal_since = None
@@ -409,6 +418,8 @@ class PvController:
             if data.get("goal_day"):
                 self._goal_day = dt_util.parse_date(data["goal_day"])
             self._goal_run = data.get("goal_run")
+            if data.get("reserve_day"):
+                self._reserve_day = dt_util.parse_date(data["reserve_day"])
 
     async def _save_store(self) -> None:
         if self._store is None:
@@ -422,6 +433,7 @@ class PvController:
             "owned_setpoint": self._owned_setpoint,
             "goal_day": self._goal_day.isoformat() if self._goal_day else None,
             "goal_run": self._goal_run,
+            "reserve_day": self._reserve_day.isoformat() if self._reserve_day else None,
         })
 
     async def _mark_kicked(self, day) -> None:
@@ -831,7 +843,7 @@ class PvController:
         await self._register_start(now.date())   # speichert auch ``_goal_run``
         await self._apply_mode(coordinator, data, MODE_AUTO, target)
         self._last_logged = target
-        why = "PV-Überschuss" if reason == "pv" else "Frist"
+        why = {"pv": "PV-Überschuss", "reserve": "Speicher abgekühlt"}.get(reason, "Frist")
         msg = f"Tagesziel {t_base:.0f} °C: Start ({why})"
         if target > t_base:
             msg += f", Soll zum Starten {target} °C"
@@ -1236,6 +1248,18 @@ class PvController:
             deficit = t_base - water
             latest, goal_end = self._goal_times(o, now, morning_dt, deficit)
             reached = self._goal_day == now.date()
+            # Nachheizen (v2.8.2): erreicht bzw. verpasst, seitdem aber deutlich abgekühlt.
+            if (water_known and not running and self._start_pending is None
+                    and self._goal_run is None
+                    and deficit >= _GOAL_RESERVE_K and (reached or now >= goal_end)
+                    and self._reserve_day != now.date()):
+                self._reserve_day = now.date()
+                self._goal_day = None
+                reached = False
+                await self._save_store()
+            reserve = self._reserve_day == now.date()
+            if reserve:
+                goal_end = now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
             goal_active = (water_known and not reached
                            and (morning_dt <= now < goal_end or self._goal_run is not None))
             self._goal_info = {
@@ -1265,7 +1289,7 @@ class PvController:
             if self._goal_ready:
                 reason = "pv"
             elif can_start and deficit >= _GOAL_DELTA_DEADLINE and now >= latest:
-                reason = "deadline"
+                reason = "reserve" if reserve else "deadline"
             if reason and await self._start_goal(
                     coordinator, data, reason, t_normal if elevated_ok else t_base,
                     t_base, int(current), now):
