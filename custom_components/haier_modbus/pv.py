@@ -47,8 +47,8 @@ Speicher die Normal-Zieltemperatur erreichen – Warmwasser geht dabei vor Akku.
 - **Nachheizen (v2.8.2):** Fällt das Wasser danach auf Ziel − ``_GOAL_RESERVE_K``, ist das Ziel
   einmal am Tag wieder offen, jetzt bis Mitternacht (nach der Frist startet es sofort). Das Gerät
   selbst sieht nur Tank oben und bliebe aus: Vor den drei kältesten Morgen vom 20.11. bis
-  27.12.2026 stand er abends bei 46–47 °C, das Mittel bei höchstens 44 °C. Der Lauf zieht Strom
-  fast nur vor, weil an allen fünf betroffenen Tagen ohnehin vor Sonnenaufgang geheizt wurde.
+  27.12.2026 stand er abends bei 46–48 °C, das Mittel bei höchstens 44 °C. Der Lauf zieht Strom
+  fast nur vor: Nach allen fünf betroffenen Abenden lief die WP ohnehin nachts oder früh morgens.
 - Danach gilt unverändert die Leiter mit Akku-Vorrang. Das Tagesziel ersetzt den Morgen-Start.
 
 **Abbruch-Schutz (v2.3.0, immer aktiv):** Ein laufender Erhöht-Zyklus wird nicht auf Normal
