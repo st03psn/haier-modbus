@@ -23,6 +23,7 @@ from homeassistant.core import callback
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 
+from . import visit
 from .const import (
     BATTERY_SIGN_CHARGE_NEGATIVE,
     BATTERY_SIGN_CHARGE_POSITIVE,
@@ -139,7 +140,6 @@ from .const import (
     DEFAULT_SCAN_INTERVAL,
     DEFAULT_SLAVE,
     DEFAULT_VISIT_HEATER,
-    DEFAULT_VISIT_TEMP,
     DOMAIN,
     EMERGENCY_MODE_AUTO,
     EMERGENCY_MODE_ELEC,
@@ -152,7 +152,6 @@ from .const import (
     READ_START,
     SET_TEMP_MAX,
     SET_TEMP_MIN,
-    VISIT_TEMP_MIN,
     WP_MAX_TEMP,
     localized_title,
 )
@@ -269,11 +268,6 @@ _TEMP = selector.NumberSelector(
 # vorgesehen ist. Nur die Boost-Zieltemperatur darf bis SET_TEMP_MAX (mit Heizstab).
 _TEMP_WP = selector.NumberSelector(
     selector.NumberSelectorConfig(min=SET_TEMP_MIN, max=WP_MAX_TEMP, step=1,
-                                  unit_of_measurement="°C", mode=selector.NumberSelectorMode.SLIDER)
-)
-# Besuchstemperatur: wie die Number-Entität (number.py).
-_TEMP_VISIT = selector.NumberSelector(
-    selector.NumberSelectorConfig(min=VISIT_TEMP_MIN, max=WP_MAX_TEMP, step=1,
                                   unit_of_measurement="°C", mode=selector.NumberSelectorMode.SLIDER)
 )
 _OFFSET = selector.NumberSelector(
@@ -923,7 +917,11 @@ class HaierModbusOptionsFlow(config_entries.OptionsFlow):
         """
         o = self.config_entry.options
         schema = vol.Schema({
-            vol.Optional(CONF_VISIT_TEMP, default=o.get(CONF_VISIT_TEMP, DEFAULT_VISIT_TEMP)): _TEMP_VISIT,
+            # Grenzen wie bei der Number-Entität (number.py).
+            vol.Optional(CONF_VISIT_TEMP, default=visit.temp(o)): selector.NumberSelector(
+                selector.NumberSelectorConfig(min=visit.temp_min(o), max=WP_MAX_TEMP, step=1,
+                                              unit_of_measurement="°C",
+                                              mode=selector.NumberSelectorMode.SLIDER)),
             vol.Optional(CONF_VISIT_HEATER,
                          default=o.get(CONF_VISIT_HEATER, DEFAULT_VISIT_HEATER)): bool,
             vol.Optional(CONF_VISIT_NOTIFY, default=list(o.get(CONF_VISIT_NOTIFY) or [])):

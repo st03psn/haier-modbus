@@ -69,7 +69,6 @@ from .const import (
     DEFAULT_PV_TEMP_HIGH,
     DEFAULT_PV_TEMP_NORMAL,
     DEFAULT_VISIT_DAYS,
-    DEFAULT_VISIT_TEMP,
     DOMAIN,
     PV_MODE_COORDINATOR,
     PV_MODE_EXECUTOR,
@@ -77,7 +76,6 @@ from .const import (
     SET_TEMP_MAX,
     SET_TEMP_MIN,
     VISIT_DAYS_MAX,
-    VISIT_TEMP_MIN,
     WP_MAX_TEMP,
 )
 from .entity import HaierModbusEntity, HaierVisitEntity
@@ -278,10 +276,12 @@ class HaierPvOptionNumber(HaierModbusEntity, NumberEntity):
 
 
 class HaierVisitTemp(HaierVisitEntity, NumberEntity):
-    """Besuchstemperatur: hält der Verdichter allein, daher höchstens ``WP_MAX_TEMP``."""
+    """Besuchstemperatur: hält der Verdichter allein, daher höchstens ``WP_MAX_TEMP``.
+
+    Nach unten begrenzt die Normal-Zieltemperatur (``visit.temp_min``).
+    """
 
     _attr_mode = NumberMode.BOX
-    _attr_native_min_value = VISIT_TEMP_MIN
     _attr_native_max_value = WP_MAX_TEMP
     _attr_native_step = 1
     _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
@@ -290,8 +290,12 @@ class HaierVisitTemp(HaierVisitEntity, NumberEntity):
         super().__init__(coordinator, CONF_VISIT_TEMP, "mdi:thermometer-plus")
 
     @property
+    def native_min_value(self) -> float:
+        return visit.temp_min(self.coordinator.entry.options)
+
+    @property
     def native_value(self) -> float | None:
-        return self.coordinator.entry.options.get(CONF_VISIT_TEMP, DEFAULT_VISIT_TEMP)
+        return visit.temp(self.coordinator.entry.options)
 
     async def async_set_native_value(self, value: float) -> None:
         await self._change(lambda o: {CONF_VISIT_TEMP: int(value)})
