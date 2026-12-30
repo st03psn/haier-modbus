@@ -49,6 +49,11 @@ zurückgeschaltet, solange das Wasser unter der Normal-Zieltemperatur liegt. Der
 Normal/ECO stoppt den Verdichter auch weit unter dem Ziel, und ein Neustart bleibt aus,
 solange der Speicher oben noch warm ist (28.12.: zwei Abbrüche bei 43 und 44 °C).
 
+**Besuch und Notheizung (v2.8.0, ``_heater_assist``):** Die Leiter pausiert dort. Solange
+nachgeheizt wird, darf der Heizstab bei hohem Überschuss trotzdem mithelfen, mit derselben Schwelle
+und Entprellung wie in Schicht 2 (Schalter ``visit_heater`` oder Eskalation „Boost“). Anders als
+dort muss die WP nicht laufen: Der Speicher braucht die Wärme ohnehin.
+
 **Schicht 2 — Heizstab/Boost, auf dem *normalisierten* Überschuss ("verfügbar"):**
 - Der Überschusssensor ist einspeisungsbasiert (Eigenaufnahme bereits abgezogen) – der
   Heizstab senkt beim Einschalten seinen eigenen Messwert. ``verfügbar`` macht das Signal
@@ -144,6 +149,7 @@ from .const import (
     CONF_PV_SENSOR,
     CONF_PV_TEMP_BASE,
     CONF_PV_TEMP_NORMAL,
+    CONF_VISIT_HEATER,
     DEFAULT_PV_BATTERY_SIGN,
     DEFAULT_PV_BATTERY_SOC_LIMIT,
     DEFAULT_PV_COLDSTART,
@@ -162,6 +168,7 @@ from .const import (
     DEFAULT_PV_MORNING_TIME,
     DEFAULT_PV_TEMP_BASE,
     DEFAULT_PV_TEMP_NORMAL,
+    DEFAULT_VISIT_HEATER,
     DOMAIN,
     MODE_AUTO,
     MODE_ECO,
@@ -921,6 +928,49 @@ class PvController:
         self._owned_setpoint = None
         await self._save_store()
 
+    def _update_heater(self, o: dict, want: bool, now) -> None:
+        """``_heater_on`` nachführen: Ein = volle Entprellzeit, Aus = sofort.
+
+        Sperre bzw. unlesbarer Akku (``heater_block``): Überschuss ist künstlich 0. Der Heizstab
+        muss dann explizit aus – ``verfügbar = 0 + P_heizstab`` könnte mit gemessener Leistung
+        (bis 1,3 × Nennwert) sonst über ``pv_high`` liegen und ihn halten.
+        """
+        only_negative = bool(o.get(CONF_PV_BOOST_ONLY_NEGATIVE_PRICE, False))
+        if (want and not self._surplus_info["heater_block"]
+                and (not only_negative or self._negative_price(o))):
+            debounce_s = o.get(CONF_PV_DEBOUNCE, DEFAULT_PV_DEBOUNCE) * 60
+            self._heater_on = self._debounced(
+                "_heater_cand", "_heater_since", True, now, debounce_s, self, self._heater_on
+            )
+        else:
+            self._heater_cand = None
+            self._heater_since = None
+            self._heater_on = False
+
+    async def _heater_assist(self, coordinator, data: dict[int, int], o: dict, now,
+                             t_base: float, reheating: bool) -> float | None:
+        """Heizstab bei hohem Überschuss im Besuch bzw. während der Notheizung (v2.8.0).
+
+        Rückgabe: Überschuss nach Akku-Vorrang für den Status. Ohne lesbaren PV-Sensor bleibt
+        der Heizstab aus. Ein von Hand gesetztes Boost-Bit bleibt immer unberührt.
+        """
+        raw = self._power_w(o.get(CONF_PV_SENSOR))
+        if raw is None:
+            self._surplus_info = {}
+            await self._release_heater(coordinator, data)
+            return None
+        _, surplus = self._effective_surplus(o, raw, now, self._below_normal(
+            data.get(REG_WATER_TEMP), t_base, bool(self._was_running)))
+        nominal = float(o.get(CONF_PV_HEATER_POWER, DEFAULT_PV_HEATER_POWER))
+        high = await self._clamp_pv_high(float(o.get(CONF_PV_HIGH, DEFAULT_PV_HIGH)), nominal)
+        power = self._heater_power_watts(o, nominal)
+        available = surplus + (power if self._heater_on else 0.0)
+        allowed = (bool(o.get(CONF_VISIT_HEATER, DEFAULT_VISIT_HEATER))
+                   or o.get(CONF_PV_ESCALATION) == PV_ESC_BOOST)
+        self._update_heater(o, allowed and reheating and available >= high, now)
+        await self._apply_heater(coordinator, data, surplus)
+        return surplus
+
     async def _release_heater(self, coordinator, data: dict[int, int]) -> None:
         """Heizstab-Bit (Boost) einmalig ausräumen, unabhängig vom Überschuss (K6/K7).
 
@@ -1011,8 +1061,8 @@ class PvController:
             self._track_running(data, now, t_base)
             self._start_pending = None
             await self._end_goal_run()
-            if self._boost_applied:
-                await self._release_heater(coordinator, data)
+            surplus = await self._heater_assist(coordinator, data, o, now, t_base,
+                                                coordinator.visit.reheating)
             self._wp_target = t_base
             self._wp_cand = self._wp_since = None
             self._last_written = None
@@ -1022,7 +1072,8 @@ class PvController:
                 self._owned_setpoint = None
                 await self._save_store()
             self._goal_info = {}
-            self._set_status("visit", None, data.get(REG_SET_TEMP), self._was_running, False)
+            self._set_status("visit", surplus, data.get(REG_SET_TEMP), self._was_running,
+                             self._heater_on)
             return
 
         # W5: die Notheizung besitzt Sollwert UND Modus, solange sie aktiv ist (s.
@@ -1034,8 +1085,13 @@ class PvController:
         # verlängert den ELEC-Lauf, obwohl die WP dabei aus bleibt (COP ≈ 1 bis
         # zu einem Ziel, das nur der Heizstab erreicht).
         if coordinator.emergency.active:
-            self._track_running(data, now, t_base)   # W6: Zeitstempel laufen weiter
+            running = self._track_running(data, now, t_base)   # W6: Zeitstempel laufen weiter
             self._start_pending = None
+            # In ELEC heizt der Heizstab schon allein, dort gibt es nichts zuzuschalten.
+            surplus = await self._heater_assist(coordinator, data, o, now, t_base,
+                                                data.get(REG_MODE) == MODE_AUTO)
+            self._set_status("boost" if self._heater_on else "base", surplus,
+                             data.get(REG_SET_TEMP), running, self._heater_on)
             return
 
         raw_surplus = self._power_w(o.get(CONF_PV_SENSOR))
@@ -1051,11 +1107,6 @@ class PvController:
             o, raw_surplus, now, self._below_normal(
                 data.get(REG_WATER_TEMP), t_base,
                 bool((data.get(REG_STATUS) or 0) & STATUS_HEATPUMP)))
-        # Sperre bzw. unlesbarer Akku: Überschuss ist künstlich 0. Der Heizstab muss dann
-        # explizit aus – ``verfügbar = 0 + P_heizstab`` könnte mit gemessener Leistung
-        # (bis 1,3 × Nennwert) sonst über ``pv_high`` liegen und ihn halten.
-        priority_block = self._surplus_info["heater_block"]
-
         running = self._track_running(data, now, t_base)
 
         current = data.get(REG_SET_TEMP)
@@ -1323,20 +1374,7 @@ class PvController:
 
         # 4) Schicht 2 – Heizstab/Boost, asymmetrisch entprellt (Ein = volle Zeit, Aus =
         #    sofort, s. Modul-Docstring) auf dem normalisierten "verfügbar".
-        only_negative = bool(o.get(CONF_PV_BOOST_ONLY_NEGATIVE_PRICE, False))
-        price_gate_ok = (not only_negative) or self._negative_price(o)
-        if choice == PV_ESC_BOOST:
-            heater_want = running and available >= hoch and price_gate_ok and not priority_block
-        else:
-            heater_want = False
-        if heater_want:
-            self._heater_on = self._debounced(
-                "_heater_cand", "_heater_since", True, now, debounce_s, self, self._heater_on
-            )
-        else:
-            self._heater_cand = None
-            self._heater_since = None
-            self._heater_on = False
+        self._update_heater(o, choice == PV_ESC_BOOST and running and available >= hoch, now)
 
         # 5) Effektiver Sollwert: Boost nutzt DENSELBEN Sollwert wie Erhöht (Leistungssenke,
         #    keine eigene Temperaturstufe, AP2) – der WP-Zyklus-Sollwert ist bereits das

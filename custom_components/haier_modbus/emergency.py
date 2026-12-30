@@ -134,8 +134,7 @@ class EmergencyController:
 
         # Läuft die Legionellen-Desinfektion, heizt sie ohnehin auf 65 °C und
         # besitzt den Modus – die Notheizung tritt zurück (kein Modus-Konflikt).
-        # Dasselbe gilt im Besuchsmodus: Er heizt durchgehend in AUTO und hat eine
-        # eigene Heizstab-Hilfe ab derselben Schwelle.
+        # Dasselbe gilt im Besuchsmodus: Er heizt durchgehend in AUTO.
         if coordinator.legionella.active or coordinator.visit.active:
             if self._forced:
                 self._forced = False

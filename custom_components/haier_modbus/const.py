@@ -229,11 +229,11 @@ CONF_VISIT_END: Final = "visit_end"           # ISO-Zeitpunkt
 CONF_VISIT_DAYS: Final = "visit_days"         # Dauer, wenn kein Zeitraum eingetragen ist
 CONF_VISIT_TEMP: Final = "visit_temp"         # °C, vom Verdichter allein -> max. WP_MAX_TEMP
 # Heizstab hilft ab der Notfall-Schwelle (``emergency_critical``) bis 5 K darüber.
-CONF_VISIT_HEATER: Final = "visit_heater"
+CONF_VISIT_HEATER: Final = "visit_heater"     # Heizstab bei PV-Überschuss, auch bei Notheizung (pv.py)
 CONF_VISIT_NOTIFY: Final = "visit_notify"     # Liste: notify-Dienste und/oder -Entitäten
 DEFAULT_VISIT_DAYS: Final = 3
 DEFAULT_VISIT_TEMP: Final = 60
-DEFAULT_VISIT_HEATER: Final = True
+DEFAULT_VISIT_HEATER: Final = False
 VISIT_TEMP_MIN: Final = 45
 VISIT_DAYS_MAX: Final = 60
 

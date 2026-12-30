@@ -69,7 +69,7 @@ Inoffiziell ist sie **erst ab Produktionsdatum ~April 2025** verbaut. So prüfst
 - **Tagesziel Warmwasser** (optional, Coordinator, ab v2.3.0): einmal am Tag die
   Normal-Zieltemperatur bis zu einer Frist, möglichst mit PV und vor dem Hausakku.
 - **[Besuchsmodus](#besuchsmodus)** (ab v2.6.0): für ein paar Tage rund um die Uhr auf 60 oder
-  65 °C halten, mit abschaltbarer Heizstab-Hilfe und Nachricht aufs Telefon.
+  65 °C halten, mit Nachricht aufs Telefon, wenn das Warmwasser knapp wird.
 - **Schutzfunktionen** (optional): Notfall-Nachheizung bei kritischer Temperatur und
   Legionellen-Schutz.
 - **Editierbares Dashboard** (Storage-Modus, eine Seite, zweisprachig) wird automatisch angelegt.
@@ -348,11 +348,23 @@ selbst aus. Danach gilt mit PV-Regelung wieder Normal/ECO, sonst der Sollwert un
 | | |
 |---|---|
 | **Nachheizen** | ab 5 °C unter der Besuchstemperatur, nur mit der Wärmepumpe. Der Sollwert ist die Besuchstemperatur. Nur wenn es unten schon kalt, oben aber noch zu warm für den Start ist, steht er für diesen Lauf auf 65 °C; geheizt wird auch dann nur bis zur Besuchstemperatur. |
-| **Heizstab-Hilfe** | abschaltbar (`switch.haier_hwhp_visit_heater`, Vorgabe an). Fällt die Temperatur trotzdem auf die *kritische Temperatur* der Notheizung (am dort gewählten Fühler), hilft der Heizstab mit, bis sie 5 °C darüber liegt. |
-| **Nachricht** | wenn der Heizstab zu helfen beginnt und wenn er wieder aus ist. Ziel unter *Konfigurieren → Besuchsmodus*, z. B. die Companion-App. Ohne Auswahl erscheint sie in Home Assistant. |
+| **Heizstab** | automatisch nur mit PV-Überschuss, siehe [unten](#heizstab-bei-pv-überschuss). Sonst entscheidest du: Der Schalter *Boost* (`switch.haier_hwhp_boost`) schaltet ihn jederzeit ein und bleibt an, bis du ihn ausschaltest. |
+| **Nachricht** | wenn die Temperatur auf die *kritische Temperatur* der Notheizung fällt (am dort gewählten Fühler) und wenn sie wieder 5 °C darüber liegt. So kannst du bei Bedarf Boost einschalten. Ziel unter *Konfigurieren → Besuchsmodus*, z. B. die Companion-App. Ohne Auswahl erscheint sie in Home Assistant. |
 | **Andere Funktionen** | PV-Regelung und Notheizung pausieren. Ein fälliger Legionellen-Lauf geht vor. Sollwert und Modus gehören so lange dem Besuchsmodus; von Hand geänderte Werte setzt er zurück. |
 
 > **Verbrühgefahr:** Ab 60 °C ein thermostatisches Mischventil vorsehen, gerade mit Kindern im Haus.
+
+### Heizstab bei PV-Überschuss
+Ab v2.8.0, Vorgabe aus. Normalerweise bleibt der Heizstab aus. Mit dem Schalter *Heizstab bei
+PV-Überschuss* (`switch.haier_hwhp_visit_heater`, auch unter *Konfigurieren → Besuchsmodus*) darf er
+im Besuch und während einer Notheizung mithelfen:
+- **An**, wenn gerade nachgeheizt wird und der Überschuss für die Entprellzeit über der
+  Boost-Schwelle (`pv_high`, Vorgabe 1600 W) liegt. Die Wärmepumpe muss dafür nicht laufen.
+- **Aus**, sobald der Überschuss nicht mehr reicht oder die Zieltemperatur erreicht ist.
+- Hausakku, Vorrang-Sperre und Negativpreis-Einstellung gelten wie bei der PV-Regelung.
+
+Nötig ist der PV-Modus *Coordinator* mit Überschuss-Sensor. Steht die *Eskalation bei hohem
+Überschuss* auf *Boost*, gilt das auch ohne diesen Schalter.
 
 Für Automationen: `switch.haier_hwhp_visit_enabled`, `number.haier_hwhp_visit_temp`,
 `number.haier_hwhp_visit_days`, `datetime.haier_hwhp_visit_start`, `datetime.haier_hwhp_visit_end`
@@ -658,18 +670,23 @@ master). Example automation: [`docs/pv-executor-evcc.md`](docs/pv-executor-evcc.
 
 ### Visit mode
 Since v2.6.0. For days with much more hot-water demand than usual: during the visit period the
-integration keeps the tank at the visit temperature (45–65 °C, default 60 °C) around the clock, with
+integration keeps the tank at the visit temperature (default 60 °C, 65 °C at most, with a PV mode not below the normal target) around the clock, with
 grid power if necessary and in every PV mode.
 
 - **Switch it on** (dashboard section “Visit” or device page): set the *duration* in days and turn on
   *Visit mode*, or enter *start* and *end* first. It turns itself off at the end; the previous
   setpoint and mode (with PV control: Normal/ECO) then apply again. Heating begins at *start*; allow
   about three hours from 50 to 60 °C.
-- **Reheating** starts 5 °C below the visit temperature, by the heat pump alone. The setpoint is
-  65 °C while heating, otherwise the unit would stay off as long as the top of the tank is warm.
-- **Heater help** (can be turned off, default on): if the temperature still drops to the *critical
-  temperature* of the emergency heating, the electric heater helps until it is 5 °C above.
-- **Message to your phone** when the heater starts to help and when it is off again. Choose the target
+- **Reheating** starts 5 °C below the visit temperature, by the heat pump. The setpoint is the
+  visit temperature. It only goes to 65 °C if the bottom of the tank is cold but the top is still too
+  warm for the unit to start; heating still ends at the visit temperature.
+- **Electric heater:** automatically only on PV surplus. With *Heater on PV surplus*
+  (`switch.haier_hwhp_visit_heater`, since v2.8.0, default off) it helps with reheating during a visit
+  and during emergency heating while the surplus is above the boost threshold (`pv_high`). This needs
+  PV mode *Coordinator*. Otherwise it is your decision: the *Boost* switch turns it on at any time and
+  stays on until you turn it off.
+- **Message to your phone** when the temperature drops to the *critical temperature* of the emergency
+  heating and when it is 5 °C above again, so you can switch on Boost if needed. Choose the target
   under *Configure → Visit mode*; without one the message appears in Home Assistant.
 - PV control and emergency heating pause meanwhile; a due legionella run takes precedence. Setpoint
   and mode changed by hand are reset.

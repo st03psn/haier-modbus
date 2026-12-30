@@ -29,7 +29,9 @@ class Besuch(unittest.TestCase):
             for lang in ("de", "en"):
                 config = json.dumps(layout.build_layout(
                     lambda d, k: f"{d}.{k}", lang, with_pv, "/x", executor=executor))
-                for entity in ("switch.visit_enabled", "switch.visit_heater", "number.visit_temp",
+                # Heizstab bei Überschuss: nur mit der eigenen PV-Regelung.
+                self.assertEqual("switch.visit_heater" in config, with_pv and not executor)
+                for entity in ("switch.visit_enabled", "number.visit_temp",
                                "number.visit_days", "datetime.visit_start", "datetime.visit_end",
                                "sensor.visit_status"):
                     self.assertIn(f'"entity": "{entity}"', config)

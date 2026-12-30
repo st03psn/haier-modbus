@@ -12,9 +12,10 @@ Besuchstemperatur, auch mit Netzstrom. Unabhängig vom PV-Modus.
   Besuchstemperatur erreicht ist (Reg 7).
 - Modus durchgehend AUTO. Damit löst die Notheizung nicht aus (sie wartet auf ECO).
 
-**Heizstab-Hilfe (abschaltbar, ``visit_heater``):** Fällt die Temperatur trotzdem auf die
-Notfall-Schwelle (``emergency_critical``, am dort gewählten Fühler), heizt der Heizstab per
-Boost-Bit mit, bis ``_HEATER_SPAN_K`` darüber. Beginn und Ende werden gemeldet
+**Heizstab:** schaltet dieser Controller nie. Automatisch hilft er nur mit PV-Überschuss
+(``pv.py``, ``_heater_assist``), sonst entscheidet der Nutzer mit dem Boost-Schalter. Damit er das
+rechtzeitig kann, kommt eine Meldung, wenn die Temperatur auf die Notfall-Schwelle fällt
+(``emergency_critical``, am dort gewählten Fühler), und eine zweite ab ``_LOW_SPAN_K`` darüber
 (``visit_notify``, sonst Benachrichtigung in Home Assistant).
 
 **Rangfolge:** ``legionella > visit > emergency > pv``. Während eines Legionellen-Laufs pausiert
@@ -44,7 +45,6 @@ from .const import (
     CONF_VISIT_DAYS,
     CONF_VISIT_ENABLED,
     CONF_VISIT_END,
-    CONF_VISIT_HEATER,
     CONF_VISIT_NOTIFY,
     CONF_VISIT_START,
     CONF_VISIT_TEMP,
@@ -52,7 +52,6 @@ from .const import (
     DEFAULT_EMERGENCY_SENSOR,
     DEFAULT_PV_TEMP_BASE,
     DEFAULT_VISIT_DAYS,
-    DEFAULT_VISIT_HEATER,
     DEFAULT_VISIT_TEMP,
     DOMAIN,
     EMERGENCY_SENSOR_TOP,
@@ -79,18 +78,20 @@ _STORAGE_VERSION = 1
 _REHEAT_K = 5        # so weit darf das Wasser unter die Besuchstemperatur fallen
 _DEVICE_START_K = 5  # so weit muss Tank oben unter dem Sollwert liegen, damit das Gerät startet
 _START_K = 2         # Mindestdefizit zu Beginn; darunter lohnt kein Verdichterstart
-_HEATER_SPAN_K = 5   # Heizstab aus bei Notfall-Schwelle + 5 K
+_LOW_SPAN_K = 5      # Entwarnung bei Notfall-Schwelle + 5 K
 
 _NOTIFY_TEXT = {
     "de": {
-        "on": "Besuchsmodus: Das Warmwasser ist auf {temp} °C gefallen. "
-              "Der Heizstab hilft jetzt bis {limit} °C mit.",
-        "off": "Besuchsmodus: Der Heizstab ist wieder aus, das Warmwasser hat {temp} °C.",
+        "low": "Besuchsmodus: Das Warmwasser ist auf {temp} °C gefallen, es wird nachgeheizt.",
+        "low_hint": " Soll es schneller gehen, schalte Boost (Heizstab) ein.",
+        "ok": "Besuchsmodus: Das Warmwasser hat wieder {temp} °C.",
+        "ok_hint": " Boost (Heizstab) ist noch eingeschaltet.",
     },
     "en": {
-        "on": "Visit mode: the hot water dropped to {temp} °C. "
-              "The electric heater now helps up to {limit} °C.",
-        "off": "Visit mode: the electric heater is off again, the hot water is at {temp} °C.",
+        "low": "Visit mode: the hot water dropped to {temp} °C and is being reheated.",
+        "low_hint": " Switch on boost (electric heater) if you want it faster.",
+        "ok": "Visit mode: the hot water is back at {temp} °C.",
+        "ok_hint": " Boost (electric heater) is still switched on.",
     },
 }
 
@@ -206,13 +207,15 @@ class VisitController:
         self._store: Store | None = None
         self._loaded = False
         # Alles Folgende ist persistiert: Nach einem Neustart muss klar sein, was vor dem
-        # Besuch galt und ob das Boost-Bit uns gehört.
+        # Besuch galt.
         self.active = False                       # besitzen wir Sollwert und Modus?
         self._saved_setpoint: int | None = None
         self._saved_mode: int | None = None
         self._heating = False                     # Nachheizen angefordert (Hysterese)
         self._target: int | None = None
-        self.heater_owned = False                 # Boost-Bit von uns gesetzt?
+        self._low = False                         # knappes Warmwasser schon gemeldet?
+        self._old_heater = False                  # Boost-Bit der Heizstab-Hilfe von 2.6.x
+        self.reheating = False                    # heizt im Besuch gerade nach? (für pv.py)
         self.status: dict = {"state": "off"}
 
     async def _ensure_loaded(self, coordinator) -> None:
@@ -232,7 +235,8 @@ class VisitController:
             self._saved_mode = data.get("saved_mode")
             self._heating = bool(data.get("heating", False))
             self._target = data.get("target")
-            self.heater_owned = bool(data.get("heater_owned", False))
+            self._low = bool(data.get("low", False))
+            self._old_heater = bool(data.get("heater_owned", False))
 
     async def _save_store(self) -> None:
         if self._store is None:
@@ -243,7 +247,8 @@ class VisitController:
             "saved_mode": self._saved_mode,
             "heating": self._heating,
             "target": self._target,
-            "heater_owned": self.heater_owned,
+            "low": self._low,
+            "heater_owned": self._old_heater,
         })
 
     async def remember(self, setpoint: int, mode: int) -> None:
@@ -261,6 +266,8 @@ class VisitController:
         o = coordinator.entry.options
         await self._ensure_loaded(coordinator)
         now = now or dt_util.now()
+        self.reheating = False
+        await self._drop_old_heater(coordinator, data)
 
         start, end = period(o)
         enabled = bool(o.get(CONF_VISIT_ENABLED, False)) and start is not None and end is not None
@@ -284,7 +291,6 @@ class VisitController:
 
         if coordinator.legionella.active:
             # Heizt ohnehin auf 65 °C und stellt danach unseren Stand wieder her.
-            await self._set_heater(coordinator, data, False, water)
             self._set_status("paused", start, end, water)
             return
 
@@ -297,7 +303,7 @@ class VisitController:
                 self._saved_setpoint = int(setpoint)
                 self._saved_mode = MODE_ECO if coordinator.emergency.active else int(mode)
             self.active = True
-            self._heating, self._target = False, None
+            self._heating, self._target, self._low = False, None, False
             await self._save_store()
             _LOGGER.info("Besuchsmodus aktiv bis %s", end)
 
@@ -307,7 +313,7 @@ class VisitController:
             await self._finish(coordinator, o, data, now, start, end)
 
     async def _hold(self, coordinator, o: dict, data: dict[int, int], start, end) -> None:
-        """Im Besuch: Temperatur halten, bei Bedarf mit Heizstab."""
+        """Im Besuch: Temperatur halten, knappes Warmwasser melden."""
         water = data[REG_WATER_TEMP]
         target = min(max(temp(o), self._return_to(o)[0]), WP_MAX_TEMP)
         running = bool((data.get(REG_STATUS) or 0) & STATUS_HEATPUMP)
@@ -328,15 +334,20 @@ class VisitController:
         if (o.get(CONF_EMERGENCY_SENSOR, DEFAULT_EMERGENCY_SENSOR) == EMERGENCY_SENSOR_TOP
                 and data.get(REG_TANK_TOP) is not None):
             sensed = data[REG_TANK_TOP]
-        # Geklemmt, damit eine hohe Notfall-Schwelle den Heizstab nicht dauernd anlässt.
+        # Geklemmt, damit eine hohe Notfall-Schwelle nicht schon am Ziel meldet.
         critical = min(float(o.get(CONF_EMERGENCY_CRITICAL, DEFAULT_EMERGENCY_CRITICAL)),
-                       target - _HEATER_SPAN_K)
-        limit = critical + _HEATER_SPAN_K
-        want = bool(o.get(CONF_VISIT_HEATER, DEFAULT_VISIT_HEATER)) and (
-            sensed <= critical or (self.heater_owned and sensed < limit))
-        await self._set_heater(coordinator, data, want, sensed, limit)
+                       target - _LOW_SPAN_K - 1)
+        boost = bool((data.get(REG_FUNCTION) or 0) & BIT_BOOST)
+        low = sensed <= critical or (self._low and sensed < critical + _LOW_SPAN_K)
+        if low != self._low:
+            self._low = low
+            await self._save_store()
+            by_hand = boost and not coordinator.pv.status["boost_owned"]
+            await self._notify(coordinator, "low" if low else "ok", sensed,
+                               hint=not boost if low else by_hand)
 
-        state = ("heater" if self.heater_owned else "heating" if running
+        self.reheating = heating
+        state = ("heater" if heating and boost else "heating" if running
                  else "waiting" if heating else "ready")
         self._set_status(state, start, end, water, target)
 
@@ -357,18 +368,17 @@ class VisitController:
     async def _finish(self, coordinator, o: dict, data: dict[int, int], now, start, end) -> None:
         """Besuch vorbei: laufenden Zyklus abschließen, dann alten Stand wiederherstellen."""
         water = data[REG_WATER_TEMP]
-        await self._set_heater(coordinator, data, False, water)
         setpoint, mode = self._return_to(o)
         self._set_status("ending", start, end, water, setpoint)
         running = bool((data.get(REG_STATUS) or 0) & STATUS_HEATPUMP)
         if running and water < min(setpoint, WP_MAX_TEMP):
             return   # Umschalten auf ECO stoppte den Verdichter mitten im Aufheizen
-        if data[REG_SET_TEMP] != setpoint or data[REG_MODE] != mode or self.heater_owned:
+        if data[REG_SET_TEMP] != setpoint or data[REG_MODE] != mode:
             await self._write(coordinator, data, setpoint, mode)
             return   # Freigabe erst, wenn das Register die Werte zeigt
         self.active = False
         self._saved_setpoint = self._saved_mode = self._target = None
-        self._heating = False
+        self._heating = self._low = False
         await self._save_store()
         _LOGGER.info("Besuchsmodus beendet: Sollwert %d °C", setpoint)
         planned = start is not None and start > now
@@ -385,38 +395,26 @@ class VisitController:
         if data[REG_MODE] != mode:
             await coordinator.write_value(REG_MODE, mode)
 
-    async def _set_heater(self, coordinator, data: dict[int, int], want: bool,
-                          temp: float, limit: float = 0) -> None:
-        """Boost-Bit setzen/räumen. Ein fremd gesetztes Bit (Nutzer, HEMS) bleibt unberührt."""
+    async def _drop_old_heater(self, coordinator, data: dict[int, int]) -> None:
+        """Boost-Bit räumen, das 2.6.x vor dem Update auf 2.8.0 selbst gesetzt hatte."""
         func = data.get(REG_FUNCTION)
-        if func is None or not (want or self.heater_owned):
+        if not self._old_heater or func is None:
             return
-        bit = bool(func & BIT_BOOST)
-        if want and not bit:
-            if not await coordinator.write_value(REG_FUNCTION, func | BIT_BOOST):
-                return
-            if not self.heater_owned:
-                self.heater_owned = True
-                await self._save_store()
-                _LOGGER.info("Besuchsmodus: Heizstab an (%.0f °C)", temp)
-                await self._notify(coordinator, "on", temp, limit)
-        elif not want:
-            if bit and not await coordinator.write_value(REG_FUNCTION, func & ~BIT_BOOST):
-                return
-            self.heater_owned = False
-            await self._save_store()
-            _LOGGER.info("Besuchsmodus: Heizstab aus (%.0f °C)", temp)
-            await self._notify(coordinator, "off", temp, limit)
+        if func & BIT_BOOST and not await coordinator.write_value(REG_FUNCTION, func & ~BIT_BOOST):
+            return
+        self._old_heater = False
+        await self._save_store()
 
-    async def _notify(self, coordinator, event: str, temp: float, limit: float) -> None:
+    async def _notify(self, coordinator, event: str, temp: float, hint: bool) -> None:
         """Meldung ans Telefon; ohne (gültiges) Ziel als Benachrichtigung in Home Assistant.
 
         Darf die Regelung nie aufhalten: ``blocking=False``, Fehler nur ins Log.
         """
         lang = "de" if (self.hass.config.language or "en").startswith("de") else "en"
         title = localized_title(lang)
-        message = _NOTIFY_TEXT[lang][event].format(temp=round(temp), limit=round(limit))
-        tag = f"{DOMAIN}_visit_heater"   # die zweite Meldung ersetzt die erste
+        text = _NOTIFY_TEXT[lang]
+        message = text[event].format(temp=round(temp)) + (text[f"{event}_hint"] if hint else "")
+        tag = f"{DOMAIN}_visit_low"   # die zweite Meldung ersetzt die erste
         calls = []
         for target in coordinator.entry.options.get(CONF_VISIT_NOTIFY) or []:
             domain, _, name = str(target).partition(".")
@@ -447,5 +445,4 @@ class VisitController:
             "end": None if end is None else end.isoformat(),
             "water": water,
             "target": target,
-            "heater": self.heater_owned,
         }
