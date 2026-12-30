@@ -16,7 +16,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+import homeassistant.util.dt as dt_util
 
+from . import visit
 from .const import (
     BIT_ACTIVE,
     BIT_BOOST,
@@ -28,14 +30,17 @@ from .const import (
     CONF_PV_GOAL_ENABLED,
     CONF_PV_MODE,
     CONF_PV_MORNING_ENABLED,
+    CONF_VISIT_ENABLED,
+    CONF_VISIT_HEATER,
     DEFAULT_PV_BOOST_ONLY_NEGATIVE_PRICE,
     DEFAULT_PV_GOAL_ENABLED,
     DEFAULT_PV_MORNING_ENABLED,
+    DEFAULT_VISIT_HEATER,
     DOMAIN,
     PV_MODE_COORDINATOR,
     REG_FUNCTION,
 )
-from .entity import HaierModbusEntity
+from .entity import HaierModbusEntity, HaierVisitEntity
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -47,10 +52,12 @@ class OptionSwitch:
     icon: str | None = None
 
 
-# Notheizung/Legionellen-Watchdog: unabhängig vom PV-Modus, unconditional angelegt.
+# Notheizung/Legionellen-Watchdog/Heizstab-Hilfe im Besuchsmodus: unabhängig vom PV-Modus,
+# unconditional angelegt.
 EMERGENCY_LEGIONELLA_SWITCHES: tuple[OptionSwitch, ...] = (
     OptionSwitch(key=CONF_EMERGENCY_ENABLED, default=False, icon="mdi:thermometer-alert"),
     OptionSwitch(key=CONF_LEGIONELLA_ENABLED, default=False, icon="mdi:bacteria-outline"),
+    OptionSwitch(key=CONF_VISIT_HEATER, default=DEFAULT_VISIT_HEATER, icon="mdi:radiator"),
 )
 
 # Morgen-Start und Tagesziel an/aus: nur im Coordinator-Modus relevant (der Executor überlässt den
@@ -74,6 +81,7 @@ async def async_setup_entry(
         HaierBitSwitch(coordinator, "sterilize", BIT_STERILIZE, "mdi:bacteria"),
     ]
     entities += [HaierOptionSwitch(coordinator, d) for d in EMERGENCY_LEGIONELLA_SWITCHES]
+    entities.append(HaierVisitSwitch(coordinator))
     # Nur im Coordinator-Modus relevant – der Executor überlässt Boost/Preis-Logik
     # dem externen HEMS (gleicher Split wie die PV-Number-Entities).
     if entry.options.get(CONF_PV_MODE) == PV_MODE_COORDINATOR:
@@ -198,3 +206,25 @@ class HaierOptionSwitch(HaierModbusEntity, SwitchEntity):
 
     async def async_turn_off(self, **kwargs) -> None:
         await self._set(False)
+
+
+class HaierVisitSwitch(HaierVisitEntity, SwitchEntity):
+    """Besuchsmodus an/aus. An = geplant oder aktiv; geht am Ende von selbst aus.
+
+    Ohne eingetragenen Zeitraum gilt er ab sofort für die eingestellten Tage.
+    """
+
+    def __init__(self, coordinator) -> None:
+        super().__init__(coordinator, CONF_VISIT_ENABLED, "mdi:account-group")
+
+    @property
+    def is_on(self) -> bool:
+        return bool(self.coordinator.entry.options.get(CONF_VISIT_ENABLED, False))
+
+    async def async_turn_on(self, **kwargs) -> None:
+        if not self.is_on:
+            await self._change(visit.turn_on, dt_util.now())
+
+    async def async_turn_off(self, **kwargs) -> None:
+        if self.is_on:
+            await self._change(visit.turn_off, dt_util.now())

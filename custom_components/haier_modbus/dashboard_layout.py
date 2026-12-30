@@ -52,6 +52,9 @@ _TEXT: dict[str, dict[str, str]] = {
         "dash_compare": "Neu zum Vergleich anlegen", "dash_promote": "Vergleich übernehmen",
         "dash_promote_confirm": "Das Vergleichs-Dashboard (inkl. deiner Änderungen daran) ersetzt das Haier-Dashboard. Fortfahren?",
         "cop_note": "Wärme geschätzt: Geräteregister ×",
+        "visit": "Besuch", "visit_mode": "Besuchsmodus", "visit_temp": "Temperatur",
+        "visit_days": "Dauer (Tage)", "visit_start": "Beginn", "visit_end": "Ende",
+        "visit_heater": "Heizstab-Hilfe",
     },
     "en": {
         "view": "Hot water", "tank": "Tank", "operation": "Operation",
@@ -81,6 +84,9 @@ _TEXT: dict[str, dict[str, str]] = {
         "dash_compare": "Create new for comparison", "dash_promote": "Adopt comparison",
         "dash_promote_confirm": "The comparison dashboard (incl. your changes to it) replaces the Haier dashboard. Continue?",
         "cop_note": "Heat estimated: device register ×",
+        "visit": "Visit", "visit_mode": "Visit mode", "visit_temp": "Temperature",
+        "visit_days": "Duration (days)", "visit_start": "Start", "visit_end": "End",
+        "visit_heater": "Heater help",
     },
 }
 
@@ -332,9 +338,16 @@ _JS_INFO = (
     "const em = s('@E:sensor.emergency_status@') === 'forced'; "
     "const leg = ['due', 'running', 'holding'].includes(s('@E:sensor.legionella_status@')); "
     "const pv = s('@E:sensor.pv_status@'); "
+    "const vo = st('@E:sensor.visit_status@'); "
+    "const visit = vo && ['waiting', 'heating', 'ready', 'heater', 'ending'].includes(vo.state); "
     "let reg, regIcon = 'mdi:tune-variant', regCol = 'var(--primary-color)', regId = '@E:select.mode@'; "
     "if (em) { reg = '§emergency§'; regIcon = 'mdi:fire-alert'; regCol = 'var(--deep-orange-color, #ff5722)'; regId = '@E:sensor.emergency_status@'; } "
     "else if (leg) { reg = '§legionella_run§'; regIcon = 'mdi:bacteria'; regCol = 'var(--purple-color, #9c27b0)'; regId = '@E:sensor.legionella_status@'; } "
+    "else if (visit) { const vt = vo.attributes.target_c, ve = new Date(vo.attributes.end); "
+    "reg = '§visit§' + (vt ? ' ' + vt + ' °C' : '') + ': ' + fmt('@E:sensor.visit_status@') "
+    "+ (vo.state === 'ending' || isNaN(ve) ? '' : ' · §until§ ' + ve.toLocaleString(hass.language || 'en', "
+    "{day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'})); "
+    "regIcon = 'mdi:account-group'; regCol = 'var(--teal-color, #009688)'; regId = '@E:sensor.visit_status@'; } "
     "else if (pv && pv !== 'off') { const p = st('@E:sensor.pv_status@'); "
     "const sw = p ? parseFloat(p.attributes.surplus_w) : NaN; "
     # Tagesziel: Ziel nennen (der Sollwert steht zum Starten höher), 0 W weglassen – der Lauf
@@ -501,7 +514,7 @@ def _template(with_pv: bool, executor: bool, settings_path: str, tank_js: str) -
             "@E:binary_sensor.status_wp@", "@E:binary_sensor.status_heater@",
             "@E:binary_sensor.status_solar@", "@E:binary_sensor.status_boiler@",
             "@E:sensor.ambient@", "@E:select.mode@", "@E:sensor.pv_status@",
-            "@E:sensor.legionella_status@", "@E:sensor.emergency_status@",
+            "@E:sensor.legionella_status@", "@E:sensor.emergency_status@", "@E:sensor.visit_status@",
             "@E:switch.active@", "@E:switch.boost@", "@E:switch.mute@", "@E:switch.sterilize@",
             "@E:sensor.fault@", "@E:sensor.link_status@", "@E:sensor.clock_drift@",
             "@E:binary_sensor.clock_drift_problem@", "@E:number.emergency_critical@",
@@ -572,9 +585,24 @@ def _template(with_pv: bool, executor: bool, settings_path: str, tank_js: str) -
                                color="amber", state_content="state", visibility=pv_vis,
                                grid_options={"columns": 12}))
     log_entities = ["@E:number.set_temp@", "@E:select.mode@", "@E:switch.boost@",
-                    "@E:sensor.legionella_status@", "@E:sensor.emergency_status@"]
+                    "@E:sensor.legionella_status@", "@E:sensor.emergency_status@",
+                    "@E:sensor.visit_status@"]
     if with_pv:
         log_entities.append("@E:sensor.pv_status@")
+    # Besuchsmodus: Zeitraum eintragen (oder nur die Tage), dann einschalten.
+    number = {"hide_state": True, "features_position": "bottom", "grid_options": {"columns": 6},
+              "features": [{"type": "numeric-input", "style": "buttons"}]}
+    half = {"grid_options": {"columns": 6}}
+    operation += [
+        {"type": "heading", "heading": "§visit§", "icon": "mdi:account-group",
+         "badges": [{"type": "entity", "entity": "@E:sensor.visit_status@", "color": "teal"}]},
+        _tile("@E:switch.visit_enabled@", "§visit_mode§", color="teal", **half),
+        _tile("@E:switch.visit_heater@", "§visit_heater§", color="orange", **half),
+        _tile("@E:number.visit_temp@", "§visit_temp§", **number),
+        _tile("@E:number.visit_days@", "§visit_days§", **number),
+        _tile("@E:datetime.visit_start@", "§visit_start§", **half),
+        _tile("@E:datetime.visit_end@", "§visit_end§", **half),
+    ]
     operation += [
         {"type": "logbook", "title": "§control_log§", "hours_to_show": 48,
          "entities": log_entities, "grid_options": {"columns": 12}},

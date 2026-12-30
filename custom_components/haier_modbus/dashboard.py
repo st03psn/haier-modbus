@@ -66,7 +66,8 @@ _LEGACY_DASH_DIR = "haier_bwwp"  # alter Ort unter <config>/ – wird aufgeräum
 # älter, gibt es einmalig einen Hinweis auf den Dienst ``rebuild_dashboard``.
 # 2 = Ein-Seiten-Layout ab v2.0.0, 3 = Geräteabbild (#29), 4 = COP-Hinweis mit
 # Korrekturfaktor (#27) – der alte Text „vermutlich zu hoch“ wäre jetzt falsch.
-DASHBOARD_LAYOUT_VERSION = 4
+# 5 = Besuchsmodus.
+DASHBOARD_LAYOUT_VERSION = 5
 _LAYOUT_STORE_KEY = f"{DOMAIN}.dashboard_layout"
 _NOTIFY_ID = f"{DOMAIN}_dashboard_layout"  # nur noch zum Entfernen (2.0.0)
 DASHBOARD_ISSUE_ID = "dashboard_layout_update"
