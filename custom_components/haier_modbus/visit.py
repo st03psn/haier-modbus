@@ -4,12 +4,10 @@ Im Besuchszeitraum hält die Integration den Speicher rund um die Uhr auf der
 Besuchstemperatur, auch mit Netzstrom. Unabhängig vom PV-Modus.
 
 **Heizen (nur Verdichter):**
-- Nachgeheizt wird ab ``_REHEAT_K`` unter der Besuchstemperatur, zu Beginn und nach einer
-  geänderten Besuchstemperatur schon ab ``_START_K``.
-- Der Sollwert ist die Besuchstemperatur. Ausnahme (``_setpoint``): Das Gerät startet erst, wenn
-  Tank oben 5 K unter dem Sollwert liegt (s. docs/geraete-grenzen.md). Ist es unten schon kalt,
-  oben aber noch zu warm dafür, steht der Sollwert für diesen Lauf auf ``WP_MAX_TEMP``, bis die
-  Besuchstemperatur erreicht ist (Reg 7).
+- Der Sollwert ist durchgehend die Besuchstemperatur, den Start überlassen wir dem Gerät. Ab
+  ``_REHEAT_K`` darunter erwarten wir ihn (Status „Startet gleich“). Zählt in AUTO wie in ECO der
+  obere Fühler, kommt er später – das ist noch nicht gemessen (s. docs/geraete-grenzen.md). Bis
+  v2.8.2 stand der Sollwert dann auf 65 °C; falls Starts ausbleiben, wäre das die Notlösung.
 - Modus durchgehend AUTO. Damit löst die Notheizung nicht aus (sie wartet auf ECO).
 
 **Heizstab:** schaltet dieser Controller nie. Automatisch hilft er nur mit PV-Überschuss
@@ -53,7 +51,6 @@ from .const import (
     DEFAULT_PV_TEMP_BASE,
     DEFAULT_VISIT_DAYS,
     DEFAULT_VISIT_TEMP,
-    DEVICE_START_K,
     DOMAIN,
     EMERGENCY_SENSOR_TOP,
     MODE_AUTO,
@@ -77,7 +74,6 @@ _LOGGER = logging.getLogger(__name__)
 
 _STORAGE_VERSION = 1
 _REHEAT_K = 5        # so weit darf das Wasser unter die Besuchstemperatur fallen
-_START_K = 2         # Mindestdefizit zu Beginn; darunter lohnt kein Verdichterstart
 _LOW_SPAN_K = 5      # Entwarnung bei Notfall-Schwelle + 5 K
 
 _NOTIFY_TEXT = {
@@ -212,7 +208,6 @@ class VisitController:
         self._saved_setpoint: int | None = None
         self._saved_mode: int | None = None
         self._heating = False                     # Nachheizen angefordert (Hysterese)
-        self._target: int | None = None
         self._low = False                         # knappes Warmwasser schon gemeldet?
         self._old_heater = False                  # Boost-Bit der Heizstab-Hilfe von 2.6.x
         self.reheating = False                    # heizt im Besuch gerade nach? (für pv.py)
@@ -234,7 +229,6 @@ class VisitController:
             self._saved_setpoint = data.get("saved_setpoint")
             self._saved_mode = data.get("saved_mode")
             self._heating = bool(data.get("heating", False))
-            self._target = data.get("target")
             self._low = bool(data.get("low", False))
             self._old_heater = bool(data.get("heater_owned", False))
 
@@ -246,7 +240,6 @@ class VisitController:
             "saved_setpoint": self._saved_setpoint,
             "saved_mode": self._saved_mode,
             "heating": self._heating,
-            "target": self._target,
             "low": self._low,
             "heater_owned": self._old_heater,
         })
@@ -303,7 +296,7 @@ class VisitController:
                 self._saved_setpoint = int(setpoint)
                 self._saved_mode = MODE_ECO if coordinator.emergency.active else int(mode)
             self.active = True
-            self._heating, self._target, self._low = False, None, False
+            self._heating = self._low = False
             await self._save_store()
             _LOGGER.info("Besuchsmodus aktiv bis %s", end)
 
@@ -317,18 +310,15 @@ class VisitController:
         water = data[REG_WATER_TEMP]
         target = min(max(temp(o), self._return_to(o)[0]), WP_MAX_TEMP)
         running = bool((data.get(REG_STATUS) or 0) & STATUS_HEATPUMP)
-        heating = was_heating = self._heating
-        if target != self._target:
-            heating = water <= target - _START_K
-        elif water >= target:
+        heating = self._heating
+        if water >= target:
             heating = False
         elif water <= target - _REHEAT_K:
             heating = True
-        if (heating, target) != (self._heating, self._target):
-            self._heating, self._target = heating, target
+        if heating != self._heating:
+            self._heating = heating
             await self._save_store()
-        setpoint = self._setpoint(data, target, running, was_heating) if heating else target
-        await self._write(coordinator, data, setpoint, MODE_AUTO)
+        await self._write(coordinator, data, target, MODE_AUTO)
 
         sensed = water
         if (o.get(CONF_EMERGENCY_SENSOR, DEFAULT_EMERGENCY_SENSOR) == EMERGENCY_SENSOR_TOP
@@ -351,20 +341,6 @@ class VisitController:
                  else "waiting" if heating else "ready")
         self._set_status(state, start, end, water, target)
 
-    @staticmethod
-    def _setpoint(data: dict[int, int], target: int, running: bool, was_heating: bool) -> int:
-        """Sollwert zum Nachheizen: Besuchstemperatur, sonst ``WP_MAX_TEMP`` als Starthilfe.
-
-        Einmal gesetzt (oder aus einem laufenden PV-Zyklus übernommen) bleibt die Starthilfe bis
-        zum Ende des Laufs: Ob der Verdichter ein Absenken im Lauf übersteht, ist nicht gemessen.
-        """
-        if data[REG_SET_TEMP] == WP_MAX_TEMP and (running or was_heating):
-            return WP_MAX_TEMP
-        top = data.get(REG_TANK_TOP)
-        if not running and (top is None or top > target - DEVICE_START_K):
-            return WP_MAX_TEMP
-        return target
-
     async def _finish(self, coordinator, o: dict, data: dict[int, int], now, start, end) -> None:
         """Besuch vorbei: laufenden Zyklus abschließen, dann alten Stand wiederherstellen."""
         water = data[REG_WATER_TEMP]
@@ -377,7 +353,7 @@ class VisitController:
             await self._write(coordinator, data, setpoint, mode)
             return   # Freigabe erst, wenn das Register die Werte zeigt
         self.active = False
-        self._saved_setpoint = self._saved_mode = self._target = None
+        self._saved_setpoint = self._saved_mode = None
         self._heating = self._low = False
         await self._save_store()
         _LOGGER.info("Besuchsmodus beendet: Sollwert %d °C", setpoint)

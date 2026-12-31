@@ -101,10 +101,15 @@ und den Abbruch-Schutz in `pv.py`:
 - **Abschalten nach der Wassertemperatur (Mittelwert):** Alle 7 von selbst beendeten Läufe vom
   18. bis 28.12.2026 (Soll 50 und 65 °C) endeten 0,5–1 min, nachdem Reg 7 den Sollwert erreicht
   hatte. Tank oben hatte ihn schon 4,5–6 min früher.
-- **5 K auch in AUTO:** Bei allen 13 AUTO-Starts lag Tank oben mindestens 5 K unter dem Sollwert,
-  auch beim einzigen mit Soll 50 °C (oben 44 °C). Ob AUTO mit Soll 50 °C bei wärmerem oberen
-  Fühler startet, ist nicht belegt; das Tagesziel startet deshalb dann mit dem Erhöht-Sollwert
-  (bei oben ≤ Soll − 5 K seit v2.8.1 direkt mit der Normal-Zieltemperatur).
+- **5 K auch in AUTO:** Bei allen 15 AUTO-Starts vom 18. bis 28.12.2026 lag Tank oben mindestens
+  5 K unter dem Sollwert, dreimal genau 5 K (Soll 65, oben 60 °C).
+- **Ungeklärt: welcher Fühler in AUTO zählt.** Einen AUTO-Fall mit Mittelwert ≤ Soll − 5 K und
+  wärmerem oberen Fühler gab es nie, weil die Integration vorher auf 65 °C stellte (auch am
+  31.12.2026: Mittel 55, oben 56 °C, Soll sofort 60 → 65). In ECO zählt der obere: Am 21.12. blieb
+  das Gerät bei Soll 50, Mittel 45, oben 46 °C zwei Stunden aus und startete gut 3 min, nachdem oben
+  45 °C erreicht waren. Der Besuchsmodus lässt den Sollwert seit v2.8.3 stehen und liefert damit die
+  Messung. Das Tagesziel nimmt bei wärmerem oberen Fühler weiter den Erhöht-Sollwert
+  (bei oben ≤ Soll − 5 K seit v2.8.1 direkt die Normal-Zieltemperatur).
 - **AUTO mit Sollwert 65 °C** startet den Verdichter nach rund 3–3,5 min, auch bei warmem oberen
   Fühler.
 - **Zurückschalten 65/AUTO → 50/ECO** stoppt den Verdichter binnen etwa 1 min, auch weit unter 50 °C.

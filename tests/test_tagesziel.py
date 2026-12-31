@@ -67,7 +67,7 @@ class Sim:
     """Ein Tag (oder mehrere) mit echter Regelung und Gerätemodell, Poll alle 30 s."""
 
     def __init__(self, top=52.0, bottom=36.0, surplus=0, charge=0, soc=90, start="09:00",
-                 draws=(), eco_start=True, compressor=True, **options):
+                 draws=(), eco_start=True, compressor=True, auto_by_mean=False, **options):
         self.opts = {
             C.CONF_PV_MODE: C.PV_MODE_COORDINATOR,
             C.CONF_PV_SENSOR: "s", C.CONF_PV_BATTERY_SENSOR: "b",
@@ -83,6 +83,7 @@ class Sim:
         self.top, self.bottom = top, bottom
         self.draws = [(self._at(t), k) for t, k in draws]
         self.eco_start, self.compressor = eco_start, compressor
+        self.auto_by_mean = auto_by_mean   # AUTO startet nach Reg 7 statt Tank oben (ungeklärt)
         self.now = self._at(start)
         self.on, self._want_since, self.last_mode = False, None, C.MODE_ECO
         self.reg = {C.REG_SET_TEMP: 50, C.REG_MODE: C.MODE_ECO, C.REG_FUNCTION: 1}
@@ -158,7 +159,8 @@ class Sim:
                 self.on = False
                 self.runs[-1]["end"], self.runs[-1]["water"] = self.now, self.water
         else:
-            want = int(self.top) <= setp - 5 and (
+            sensed = self.water if self.auto_by_mean and mode == C.MODE_AUTO else self.top
+            want = int(sensed) <= setp - 5 and (
                 mode == C.MODE_AUTO or (self.eco_start and 10 <= h < 18))
             if not want or not self.compressor:
                 self._want_since = None
