@@ -33,11 +33,10 @@ class Halten(unittest.TestCase):
         self.assertEqual(s.pv.status["state"], "visit")
         s.run("23:00")
         self.assertNotIn(65, self.setpoints(s))
-        self.assertEqual((s.visit.status["state"], self.regs(s)), ("ready", (60, AUTO)))
+        self.assertEqual((s.visit.status["state"], self.regs(s)), ("ready", (50, ECO)))
         self.assertEqual(len(s.runs), 1)
         self.assertTrue(60 <= s.runs[0]["water"] < 61.5, s.runs)
         s.run("17:59", 30)
-        self.assertGreater(s.water, 54.5)
         s.run("18:05", 30)
         self.assertEqual(self.regs(s), (50, ECO))
         self.assertFalse(s.opts[C.CONF_VISIT_ENABLED])
@@ -45,70 +44,157 @@ class Halten(unittest.TestCase):
         self.assertIn(s.pv.status["state"], ("base", "goal_open"))
         self.assertFalse(s.pv.status["manual_hold"])
 
-    def test_heizt_nachts_nach_dem_duschen(self):
-        """v2.8.3: Sollwert bleibt 60, nie 65. Wann das Gerät in AUTO startet, ist ungeklärt."""
+    def visit_day(self, day=29, by_mean=False, **options):
+        """Zweiter Besuchstag nach der ersten Ladung, Abkühlung wie gemessen (0,3 K/h)."""
+        s = Sim(top=61, bottom=61, start="11:59", auto_by_mean=by_mean, **guests(**options))
+        s.extra_k = 0.2
+        s.run("00:00", day)
+        self.assertEqual((s.runs, self.regs(s)), ([], (50, ECO)))
+        return s
+
+    def draw(self, s, *draws, day=29):
+        s.draws = [(s._at(at, day), k) for at, k in draws]
+        return s
+
+    def start(self, run):
+        return run["start"].strftime("%d. %H:%M")
+
+    def test_tag_wie_am_31_12(self):
+        """Vier Duschen von 9 bis 12 Uhr: früh kein Lauf mehr, nur die Ladung mittags."""
         for by_mean in (True, False):
             with self.subTest(by_mean=by_mean):
-                s = Sim(top=63, bottom=61, draws=[("22:00", 12)], auto_by_mean=by_mean,
-                        **guests()).run("21:59")
-                self.assertEqual(s.runs, [])
-                s.run("22:10")
-                self.assertGreater(s.top, 56)
-                # Zählt der obere Fühler, wartet das Gerät, bis es auch oben kühl genug ist.
-                self.assertEqual((s.on, s.visit.status["state"]),
-                                 (by_mean, "heating" if by_mean else "waiting"))
-                if not by_mean:
-                    s.top = 55.5
-                s.run("06:00", 29)
+                s = self.draw(self.visit_day(by_mean=by_mean), ("08:57", 0.5), ("09:33", 0.5), ("11:57", 8))
+                s.run("10:30", 29)
+                self.assertEqual((s.runs, self.regs(s)), ([], (50, ECO)))
+                s.run("09:00", 30)
+                self.assertEqual(len(s.runs), 1)
+                self.assertTrue("29. 11:00" <= self.start(s.runs[0]) <= "29. 12:15", s.runs)
+                self.assertTrue(60 <= s.runs[0]["water"] < 61.5, s.runs)
+                self.assertEqual((set(self.setpoints(s)), self.regs(s)), ({50, 60}, (50, ECO)))
+
+    def test_taegliche_ladung_ohne_zapfen(self):
+        """Nur durch Abkühlen: rechtzeitig zur Frist um 15 Uhr, jeden Tag höchstens einmal."""
+        s = self.visit_day().run("17:00", 30)
+        self.assertEqual([r["start"].day for r in s.runs], [29, 30])
+        for run in s.runs:
+            self.assertTrue("11:30" <= run["start"].strftime("%H:%M") <= "14:00", s.runs)
+            self.assertLessEqual(run["end"].strftime("%H:%M"), "15:30")
+
+    def test_laedt_frueher_mit_sonne(self):
+        s = self.draw(self.visit_day(), ("08:00", 4))
+        s.surplus = lambda h: 1000 if 10.5 <= h < 11.5 else 0
+        s.charge = s.surplus   # Akku lädt gleichzeitig: zählt trotzdem
+        s.run("18:00", 29)
+        self.assertEqual(len(s.runs), 1)
+        self.assertTrue("29. 10:35" <= self.start(s.runs[0]) <= "29. 10:45", s.runs)
+        self.assertGreaterEqual(s.runs[0]["water"], 60)   # läuft ohne Sonne zu Ende
+
+    def test_kurze_sonne_startet_nicht(self):
+        s = self.draw(self.visit_day(), ("08:00", 1.5))
+        s.surplus = lambda h: 1000 if 10.5 <= h < 10.55 else 0
+        s.run("11:00", 29)
+        self.assertEqual(s.runs, [])
+
+    def test_vor_10_uhr_startet_auch_sonne_nicht(self):
+        s = self.draw(self.visit_day(), ("08:00", 4))
+        s.surplus = lambda h: 1000
+        s.run("09:59", 29)
+        self.assertEqual(s.runs, [])
+
+    def test_nachheizen_ab_45_grad_auch_nachts(self):
+        for by_mean in (True, False):
+            with self.subTest(by_mean=by_mean):
+                s = self.draw(self.visit_day(by_mean=by_mean), ("01:00", 9), ("02:00", 6))
+                s.run("01:55", 29)
+                self.assertGreater(s.water, 45.9)
+                self.assertEqual((s.runs, s.visit.status["state"]), ([], "ready"))
+                s.run("02:10", 29)
+                self.assertEqual((s.on, self.regs(s), s.visit.status["state"]),
+                                 (True, (60, AUTO), "heating"))
+                s.run("09:59", 29)
                 self.assertEqual(len(s.runs), 1)
                 self.assertTrue(60 <= s.runs[0]["water"] < 61.5, s.runs)
-                self.assertEqual(self.setpoints(s), [60])
-                self.assertEqual(self.regs(s), (60, AUTO))
+                # Vor 10 Uhr zählt die Ladung nicht: Nach dem Duschen wird mittags geladen.
+                self.draw(s, ("10:30", 8)).run("18:00", 29)
+                self.assertEqual(len(s.runs), 2)
 
-    def test_wie_am_31_12(self):
-        """Messwerte des Nutzers: Mitte 55 °C, oben 56 °C – bis v2.8.2 stand dann 65 °C."""
+    def test_nach_der_ladung_am_selben_tag_erst_ab_45(self):
+        s = self.draw(self.visit_day(), ("09:00", 4), ("17:00", 9), ("19:00", 6))
+        s.run("18:59", 29)
+        self.assertEqual((len(s.runs), s.on), (1, False))
+        self.assertLess(s.water, 53)
+        s.run("19:10", 29)
+        self.assertEqual((len(s.runs), s.on), (2, True))
+
+    def test_abends_leer_geduscht_ohne_ladung_am_tag(self):
+        """Mittags noch warm genug: Abends wartet die Ladung bis morgen, außer bei 45 °C."""
+        s = self.visit_day()
+        s.top = s.bottom = 60
+        s.extra_k = 0
+        self.draw(s, ("19:00", 6), ("21:00", 10)).run("20:59", 29)
+        self.assertLess(s.water, 55)
+        self.assertEqual((s.runs, self.regs(s)), ([], (50, ECO)))
+        s.run("21:10", 29)
+        self.assertEqual((self.regs(s), s.visit.status["state"]), ((60, AUTO), "heating"))
+
+    def test_abkuehlen_am_abend_startet_nichts(self):
+        s = self.visit_day()
+        s.top = s.bottom = 61.5   # unterschreitet 55 °C erst nach dem Startfenster (18 Uhr)
+        s.run("09:59", 30)
+        self.assertLess(s.water, 55)
+        self.assertEqual((s.runs, self.regs(s)), ([], (50, ECO)))
+        s.run("18:00", 30)
+        self.assertEqual([r["start"].day for r in s.runs], [30])
+
+    def test_oben_noch_warm(self):
+        """Ungeklärt, welcher Fühler in AUTO zählt: Der Sollwert bleibt 60, nie 65."""
         for by_mean in (True, False):
             with self.subTest(by_mean=by_mean):
-                s = Sim(top=56.6, bottom=54.2, start="11:59", auto_by_mean=by_mean,
+                s = Sim(top=58.6, bottom=44.2, start="11:59", auto_by_mean=by_mean,
                         **guests()).run("12:10")
                 self.assertEqual((self.setpoints(s), s.on), ([60], by_mean))
                 self.assertEqual(s.visit.status["state"], "heating" if by_mean else "waiting")
 
-    def test_nachheizen_erst_ab_5_grad_darunter(self):
-        s = Sim(top=57, bottom=57, start="11:59", auto_by_mean=True, **guests()).run("12:10")
-        self.assertEqual((s.on, s.visit.status["state"]), (False, "ready"))
-        s.top = s.bottom = 55.9
-        s.run("12:20")
-        self.assertEqual((s.on, s.visit.status["state"]), (True, "heating"))
+    def test_neustart_nach_der_ladung_laedt_nicht_noch_einmal(self):
+        s = self.draw(self.visit_day(), ("09:00", 4), ("16:30", 6)).run("16:25", 29)
+        self.assertEqual(len(s.runs), 1)
+        s.restart()
+        s.run("23:59", 29)
+        self.assertEqual(len(s.runs), 1)
 
-    def test_update_von_2_8_2_mitten_im_lauf_mit_65(self):
+    def test_update_mitten_im_lauf_mit_65(self):
+        """Stand von 2.8.2/2.8.3 im Speicher, Sollwert noch auf der alten Starthilfe."""
         s = Sim(top=54, bottom=48, start="11:59", **guests()).run("13:00")
         s.reg[C.REG_SET_TEMP] = 65
+        for data in s.stores.values():
+            data.pop("charged", None)
         s.restart()
         s.run("23:00")
-        self.assertEqual((len(s.runs), self.regs(s)), (1, (60, AUTO)))
+        self.assertEqual((len(s.runs), self.regs(s)), (1, (50, ECO)))
         self.assertTrue(60 <= s.runs[0]["water"] < 61.5, s.runs)
 
     def test_laufender_pv_zyklus_geht_auf_besuchstemperatur(self):
-        s = Sim(top=52, bottom=50, surplus=2000, soc=100, start="10:00", **guests()).run("11:59")
+        s = Sim(top=57, bottom=54, surplus=2000, soc=100, start="11:30", **guests()).run("11:59")
         self.assertEqual((s.on, s.reg[C.REG_SET_TEMP]), (True, 65))
+        self.assertGreater(s.water, 56)   # näher am Ziel, als eine neue Ladung verlangt
         s.run("12:01")
         self.assertEqual((s.on, self.regs(s)), (True, (60, AUTO)))
         s.run("23:00")
         self.assertEqual(len(s.runs), 1)
+        self.assertGreaterEqual(s.runs[0]["water"], 60)
 
     def test_besuchstemperatur_65(self):
         s = Sim(**guests(**{C.CONF_VISIT_TEMP: 65})).run("23:00")
         self.assertGreaterEqual(s.runs[0]["water"], 65)
-        self.assertEqual(self.regs(s), (65, AUTO))
+        self.assertEqual(self.regs(s), (50, ECO))
 
     def test_ueber_65_wird_geklemmt(self):
         s = Sim(**guests(**{C.CONF_VISIT_TEMP: 75})).run("23:00")
         self.assertEqual(max(v for _, r, v in s.writes if r == C.REG_SET_TEMP), 65)
 
     def test_nie_unter_normal(self):
-        s = Sim(top=54, bottom=54, **guests(**{C.CONF_VISIT_TEMP: 45, C.CONF_PV_TEMP_BASE: 55}))
-        s.run("13:00")
+        s = Sim(top=49, bottom=49, start="11:59", **guests(**{C.CONF_VISIT_TEMP: 45, C.CONF_PV_TEMP_BASE: 55}))
+        s.run("12:10")
         self.assertEqual(self.regs(s), (55, AUTO))
 
     def test_untergrenze_der_einstellung(self):
@@ -123,10 +209,12 @@ class Halten(unittest.TestCase):
 
     def test_temperatur_im_besuch_erhoeht(self):
         s = Sim(top=60.5, bottom=60.5, **guests()).run("12:30")
-        self.assertEqual((s.runs, self.regs(s)), ([], (60, AUTO)))
-        s.opts[C.CONF_VISIT_TEMP] = 65
-        s.run("12:40")
+        self.assertEqual((s.runs, self.regs(s)), ([], (50, ECO)))
+        s.opts[C.CONF_VISIT_TEMP] = 65   # heute schon geladen, aber nicht so hoch
+        s.run("13:30")
         self.assertTrue(s.on)
+        s.run("23:00")
+        self.assertEqual((len(s.runs), self.regs(s)), (1, (50, ECO)))
 
     def test_kein_takten_am_ziel(self):
         s = Sim(top=59.9, bottom=59.9, start="11:55", **guests()).run("20:00")
@@ -135,8 +223,10 @@ class Halten(unittest.TestCase):
     def test_ohne_pv_alter_stand_kommt_zurueck(self):
         s = Sim(top=54, bottom=54, **OFF, **guests(end="20:00", end_day=28))
         s.reg.update({C.REG_SET_TEMP: 53, C.REG_MODE: AUTO})
-        s.run("19:59")
+        s.run("12:10")
         self.assertEqual(self.regs(s), (60, AUTO))
+        s.run("19:59")
+        self.assertEqual(self.regs(s), (53, AUTO))   # zwischen den Ladungen wie vorher
         s.run("20:05")
         self.assertEqual(self.regs(s), (53, AUTO))
         self.assertFalse(s.visit.active)
@@ -218,7 +308,8 @@ class Halten(unittest.TestCase):
                 **guests(end="23:59", end_day=28)).run("11:59")
         self.assertTrue(s.em.active)
         n = len(s.writes)
-        s.run("23:50")
+        while s.water < 57:
+            s.run((s.now + timedelta(minutes=30)).strftime("%H:%M"))
         self.assertNotIn(ECO, [v for _, r, v in s.writes[n:] if r == C.REG_MODE])
         s.run("00:05", 29)
         self.assertEqual(self.regs(s), (50, ECO))
@@ -231,7 +322,7 @@ class Halten(unittest.TestCase):
         self.assertFalse(s.visit.active)   # wartet, bis der Lauf fertig ist
         s.run("23:00")
         self.assertFalse(s.leg.active)
-        self.assertEqual((s.visit.active, self.regs(s)), (True, (60, AUTO)))
+        self.assertEqual((s.visit.active, self.regs(s)), (True, (50, ECO)))
 
     def test_legionellen_lauf_ueber_das_ende(self):
         s = Sim(top=60, bottom=58, start="11:50",

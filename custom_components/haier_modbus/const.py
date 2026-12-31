@@ -222,7 +222,7 @@ EMERGENCY_SENSOR_TOP: Final = "top"
 DEFAULT_EMERGENCY_SENSOR: Final = EMERGENCY_SENSOR_WATER
 
 # --- Besuchsmodus (v2.6.0, visit.py) ---------------------------------------
-# Für einen Zeitraum rund um die Uhr auf Besuchstemperatur halten, auch mit Netzstrom.
+# Für einen Zeitraum täglich auf Besuchstemperatur laden, notfalls mit Netzstrom.
 CONF_VISIT_ENABLED: Final = "visit_enabled"   # geplant oder aktiv
 CONF_VISIT_START: Final = "visit_start"       # ISO-Zeitpunkt
 CONF_VISIT_END: Final = "visit_end"           # ISO-Zeitpunkt

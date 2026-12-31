@@ -71,8 +71,8 @@ Inoffiziell ist sie **erst ab Produktionsdatum ~April 2025** verbaut. So prüfst
 - **PV-Überschuss-Steuerung** eingebaut (optional): Modi Aus / Coordinator / Executor (HEMS-Client).
 - **Tagesziel Warmwasser** (optional, Coordinator, ab v2.3.0): einmal am Tag die
   Normal-Zieltemperatur bis zu einer Frist, möglichst mit PV und vor dem Hausakku.
-- **[Besuchsmodus](#besuchsmodus)** (ab v2.6.0): für ein paar Tage rund um die Uhr auf 60 oder
-  65 °C halten, mit Nachricht aufs Telefon, wenn das Warmwasser knapp wird.
+- **[Besuchsmodus](#besuchsmodus)** (ab v2.6.0): für ein paar Tage einmal täglich auf 60 oder
+  65 °C heizen, mit Nachricht aufs Telefon, wenn das Warmwasser knapp wird.
 - **Schutzfunktionen** (optional): Notfall-Nachheizung bei kritischer Temperatur und
   Legionellen-Schutz.
 - **Editierbares Dashboard** (Storage-Modus, eine Seite, zweisprachig) wird automatisch angelegt.
@@ -343,7 +343,7 @@ zweiter Bus-Master). Beispiel-Automation siehe [`docs/pv-executor-evcc.md`](docs
 ## Besuchsmodus
 
 Ab v2.6.0. Für Tage, an denen deutlich mehr Warmwasser gebraucht wird als sonst: Die Integration
-hält den Speicher im Besuchszeitraum rund um die Uhr auf der Besuchstemperatur (Vorgabe
+heizt den Speicher im Besuchszeitraum einmal am Tag auf die Besuchstemperatur (Vorgabe
 60 °C, höchstens 65 °C, mit PV-Modus nicht unter der Normal-Zieltemperatur), notfalls mit Netzstrom und in jedem PV-Modus.
 
 **Einschalten** (Dashboard-Abschnitt „Besuch“ oder Geräteseite):
@@ -356,7 +356,10 @@ selbst aus. Danach gilt mit PV-Regelung wieder Normal/ECO, sonst der Sollwert un
 
 | | |
 |---|---|
-| **Nachheizen** | ab 5 °C unter der Besuchstemperatur, nur mit der Wärmepumpe. Der Sollwert ist durchgehend die Besuchstemperatur, den Start bestimmt das Gerät. Ist es oben noch wärmer, kann er sich verzögern, bis auch „Tank oben“ 5 °C darunter liegt. |
+| **Tägliche Ladung** (ab v2.8.4) | zu Beginn des Besuchs sofort, danach einmal am Tag, wenn das Wasser mindestens 5 °C unter der Besuchstemperatur liegt: ab der Morgen-Uhrzeit (Vorgabe 10 Uhr) mit PV-Überschuss, sonst so, dass sie bis zur Frist des Tagesziels fertig wird (Vorgabe 15 Uhr). Die Uhrzeiten gelten auch bei ausgeschaltetem Tagesziel. |
+| **Nachheizen** | außer der Reihe erst, wenn das Wasser auf 45 °C fällt, dann sofort und auch nachts, wieder bis zur Besuchstemperatur. |
+| **Dazwischen** | gelten Sollwert und Modus wie ohne Besuch (mit PV-Regelung Normal/ECO). |
+| **Start** | bestimmt das Gerät. Ist es oben noch wärmer als 5 °C unter der Besuchstemperatur, kann er sich verzögern; der Status zeigt so lange „Startet gleich“. |
 | **Heizstab** | automatisch nur mit PV-Überschuss, siehe [unten](#heizstab-bei-pv-überschuss). Sonst entscheidest du: Der Schalter *Boost* (`switch.haier_hwhp_boost`) schaltet ihn jederzeit ein und bleibt an, bis du ihn ausschaltest. |
 | **Nachricht** | wenn die Temperatur auf die *kritische Temperatur* der Notheizung fällt (am dort gewählten Fühler) und wenn sie wieder 5 °C darüber liegt. So kannst du bei Bedarf Boost einschalten. Ziel unter *Konfigurieren → Besuchsmodus*, z. B. die Companion-App. Ohne Auswahl erscheint sie in Home Assistant. |
 | **Andere Funktionen** | PV-Regelung und Notheizung pausieren. Ein fälliger Legionellen-Lauf geht vor. Sollwert und Modus gehören so lange dem Besuchsmodus; von Hand geänderte Werte setzt er zurück. |
@@ -688,16 +691,21 @@ master). Example automation: [`docs/pv-executor-evcc.md`](docs/pv-executor-evcc.
 
 ### Visit mode
 Since v2.6.0. For days with much more hot-water demand than usual: during the visit period the
-integration keeps the tank at the visit temperature (default 60 °C, 65 °C at most, with a PV mode not below the normal target) around the clock, with
+integration heats the tank once a day to the visit temperature (default 60 °C, 65 °C at most, with a PV mode not below the normal target), with
 grid power if necessary and in every PV mode.
 
 - **Switch it on** (dashboard section “Visit” or device page): set the *duration* in days and turn on
   *Visit mode*, or enter *start* and *end* first. It turns itself off at the end; the previous
   setpoint and mode (with PV control: Normal/ECO) then apply again. Heating begins at *start*; allow
   about three hours from 50 to 60 °C.
-- **Reheating** starts 5 °C below the visit temperature, by the heat pump. The setpoint is
-  always the visit temperature; the unit decides when to start. If the top of the tank is still
-  warmer, the start may be delayed until it has also dropped 5 °C below.
+- **Daily charge (since v2.8.4):** right away when the visit begins, then once a day if the water is
+  at least 5 °C below the visit temperature: from the morning time (default 10 am) on PV surplus,
+  otherwise in time for the daily-goal deadline (default 3 pm). These times apply even if the daily
+  goal is switched off.
+- **Reheating** in between only once the water drops to 45 °C, then immediately, also at night, up
+  to the visit temperature. Otherwise setpoint and mode are the same as without a visit.
+- The unit decides when to start. If the top of the tank is still warmer than 5 °C below the visit
+  temperature, the start may be delayed; the status then shows “Starting soon”.
 - **Electric heater:** automatically only on PV surplus. With *Heater on PV surplus*
   (`switch.haier_hwhp_visit_heater`, since v2.8.0, default off) it helps with reheating during a visit
   and during emergency heating while the surplus is above the boost threshold (`pv_high`). This needs

@@ -18,7 +18,7 @@ custom_components/haier_modbus/
   pv.py            PV-Überschuss-Regelung (nur Coordinator-Modus) – 2 Schichten
   emergency.py     Notfall-Nachheizung ECO→AUTO bei kritischer Wassertemperatur
   legionella.py    Legionellen-Watchdog (periodische thermische Desinfektion)
-  visit.py         Besuchsmodus (Zeitraum mit Besuchstemperatur, Nachricht bei knappem Warmwasser)
+  visit.py         Besuchsmodus (tägliche Ladung auf Besuchstemperatur, Nachricht bei knappem Warmwasser)
   energy.py        Energie-Akkumulator + COP/JAZ (Registerwärme roh gespeichert, Korrektur beim Auslesen)
   heat_factor.py   Korrekturfaktor des Wärmeregisters, im Betrieb ermittelt (#27; ohne HA-Abhängigkeit)
   config_flow.py   Setup-Assistent + Options-Flow (alles über die UI)
@@ -44,7 +44,7 @@ Besuchszeitraum), PV, Notheizung. Wer schreibt, tritt zurück, wenn ein höher p
 Controller aktiv ist.
 
 **Auswertungsreihenfolge ≠ Rangfolge für Reg 1 (Modus).** Für den geschriebenen Wert gilt
-`legionella > visit > emergency > pv` (im Besuch läuft das Gerät durchgehend in AUTO, die
+`legionella > visit > emergency > pv` (im Besuch lädt das Gerät täglich in AUTO, sonst gilt Normal/ECO, die
 Notheizung pausiert; den Heizstab schaltet nie `visit`, nur `pv._heater_assist` bei Überschuss) — Notheizung wird zwar zuletzt ausgewertet, hat damit aber
 je Poll das letzte Wort über Reg 1: `pv._apply_mode` tritt zurück, wenn `emergency.active`
 gilt, `emergency` selbst kennt PV dagegen nicht und schreibt unabhängig vom PV-Zyklus,
