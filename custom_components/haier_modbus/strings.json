@@ -253,14 +253,14 @@
       },
       "visit": {
         "title": "Visit mode",
-        "description": "Keeps the tank at a higher temperature around the clock for a period, also with grid power. The period and the switch are on the device page and in the dashboard.",
+        "description": "For a period, heats the tank once a day to a higher temperature, with grid power if necessary. The period and the switch are on the device page and in the dashboard.",
         "data": {
           "visit_temp": "Visit temperature (°C)",
           "visit_heater": "Electric heater on high PV surplus",
           "visit_notify": "Send a message to"
         },
         "data_description": {
-          "visit_temp": "Reheating starts once the water is 5 °C below. Not below the normal target temperature (with a PV mode) and 65 °C at most, the heat pump cannot reach more on its own. Scald hazard: fit a thermostatic mixing valve from 60 °C.",
+          "visit_temp": "The tank is heated to this temperature once a day, on PV surplus if possible, otherwise in time for the daily-goal deadline (default 3 pm). In between it only reheats once the water drops to 45 °C. Not below the normal target temperature (with a PV mode) and 65 °C at most, the heat pump cannot reach more on its own. Scald hazard: fit a thermostatic mixing valve from 60 °C.",
           "visit_heater": "During a visit and during emergency heating the electric heater helps with reheating while the surplus is above the boost threshold. The home battery takes priority. Without surplus the integration does not switch it on; use the Boost switch for that.",
           "visit_notify": "Reports when hot water runs low during the visit (critical temperature under Protection) and when it is warm again, e.g. to the companion app on your phone. You can then switch on Boost if needed. Without a selection the message only appears in Home Assistant."
         }

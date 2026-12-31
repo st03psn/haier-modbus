@@ -328,9 +328,9 @@ class PvController:
         self._goal_day = None
         self._reserve_day = None               # Tag, an dem das Ziel wieder geöffnet wurde
         self._goal_run: str | None = None
-        self._goal_cand: bool | None = None    # Entprellung des PV-Starts
+        self._goal_cand: bool | None = None    # Entprellung des PV-Starts (``_track_sun``)
         self._goal_since = None
-        self._goal_ready = False
+        self.goal_ready = False
         self._goal_retry_at = None             # frühester neuer Versuch nach Leerlauf-Start
         self._goal_info: dict = {}             # Status-Attribute
         # Akku-Vorrang gerade aufgehoben? (Hysterese, v2.3.0)
@@ -464,7 +464,7 @@ class PvController:
         self._coldstart_ready = False
         self._goal_cand = None
         self._goal_since = None
-        self._goal_ready = False
+        self.goal_ready = False
         self._goal_retry_at = None
         self._goal_info = {}
         self._hold_run = False
@@ -806,14 +806,35 @@ class PvController:
             _LOGGER.debug("PV: Tagesziel %.0f °C erreicht", t_base)
 
     @staticmethod
-    def _goal_times(o: dict, now, morning_dt, deficit: float):
-        """(spätester Start, Ende des Startfensters) für das Tagesziel."""
+    def goal_times(o: dict, now, deficit: float):
+        """(Morgen-Uhrzeit, spätester Start, Ende des Startfensters) für das Tagesziel."""
+        morning = _parse_time(o.get(CONF_PV_MORNING_TIME, DEFAULT_PV_MORNING_TIME))
+        morning_dt = now.replace(hour=morning.hour, minute=morning.minute,
+                                 second=0, microsecond=0)
         deadline = _parse_time(o.get(CONF_PV_GOAL_DEADLINE, DEFAULT_PV_GOAL_DEADLINE), time(15, 0))
         deadline_dt = max(morning_dt, now.replace(hour=deadline.hour, minute=deadline.minute,
                                                   second=0, microsecond=0))
         rate = max(0.5, float(o.get(CONF_PV_GOAL_RATE, DEFAULT_PV_GOAL_RATE)))
         latest = max(morning_dt, deadline_dt - timedelta(hours=max(0.0, deficit) / rate))
-        return latest, deadline_dt + timedelta(hours=_GOAL_GRACE_H)
+        return morning_dt, latest, deadline_dt + timedelta(hours=_GOAL_GRACE_H)
+
+    def _track_sun(self, o: dict, want: bool, raw: float | None, now) -> None:
+        """``goal_ready`` nachführen: genug Überschuss für den Start zum Tagesziel, entprellt.
+
+        Gerechnet wird mit dem rohen Überschuss, also auch, wenn der Akku lädt. Im Besuch nutzt
+        ``visit.py`` den Merker für die tägliche Ladung.
+        """
+        if (want and raw is not None and raw > 0
+                and raw >= float(o.get(CONF_PV_COLDSTART, DEFAULT_PV_COLDSTART))
+                and self._surplus_info.get("priority") != "lock"):
+            debounce_s = o.get(CONF_PV_DEBOUNCE, DEFAULT_PV_DEBOUNCE) * 60
+            self.goal_ready = self._debounced(
+                "_goal_cand", "_goal_since", True, now, debounce_s, self, self.goal_ready
+            )
+        else:
+            self._goal_cand = None
+            self._goal_since = None
+            self.goal_ready = False
 
     async def _start_goal(self, coordinator, data, reason: str, temp: float,
                           t_base: float, current: int, now) -> bool:
@@ -1097,6 +1118,8 @@ class PvController:
                 self._owned_setpoint = None
                 await self._save_store()
             self._goal_info = {}
+            self._track_sun(o, now >= self.goal_times(o, now, 0)[0],
+                            self._surplus_info.get("surplus_raw"), now)
             self._set_status("visit", surplus, data.get(REG_SET_TEMP), self._was_running,
                              self._heater_on)
             return
@@ -1246,7 +1269,7 @@ class PvController:
         goal_active = False
         if goal_enabled:
             deficit = t_base - water
-            latest, goal_end = self._goal_times(o, now, morning_dt, deficit)
+            _, latest, goal_end = self.goal_times(o, now, deficit)
             reached = self._goal_day == now.date()
             # Nachheizen (v2.8.2): erreicht bzw. verpasst, seitdem aber deutlich abgekühlt.
             if (water_known and not running and self._start_pending is None
@@ -1275,18 +1298,9 @@ class PvController:
                 and self._start_allowed(o, running, now)
                 and (self._goal_retry_at is None or now >= self._goal_retry_at)
             )
-            if (can_start and deficit >= _GOAL_DELTA_PV
-                    and raw_surplus > 0 and raw_surplus >= coldstart_w
-                    and self._surplus_info.get("priority") != "lock"):
-                self._goal_ready = self._debounced(
-                    "_goal_cand", "_goal_since", True, now, debounce_s, self, self._goal_ready
-                )
-            else:
-                self._goal_cand = None
-                self._goal_since = None
-                self._goal_ready = False
+            self._track_sun(o, can_start and deficit >= _GOAL_DELTA_PV, raw_surplus, now)
             reason = None
-            if self._goal_ready:
+            if self.goal_ready:
                 reason = "pv"
             elif can_start and deficit >= _GOAL_DELTA_DEADLINE and now >= latest:
                 reason = "reserve" if reserve else "deadline"
@@ -1295,7 +1309,7 @@ class PvController:
                     t_base, int(current), now):
                 self._goal_cand = None
                 self._goal_since = None
-                self._goal_ready = False
+                self.goal_ready = False
                 self._goal_info["reason"] = reason
                 self._set_status("goal_heat", surplus, self._last_written, running, False)
                 return
