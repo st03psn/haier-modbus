@@ -5,6 +5,20 @@ Nennenswerte Änderungen dieser Integration. Format lose nach
 1. Stelle**, **Feature = 2. Stelle**, **Bugfix/Verfeinerung = 3. Stelle**. Vollständige Notizen auch in den
 [GitHub-Releases](https://github.com/st03psn/haier-modbus/releases).
 
+## [2.9.0] - Vorabversion
+
+**USB/RS485-Adapter an einem ESPHome-Gerät, z. B. Home Assistant Connect AUX-2 (#42).**
+
+- Die Verbindungsart „Seriell“ öffnet jetzt auch Ports von ESPHome-Geräten mit Serial Proxy
+  (`esphome-hass://…`). Bisher kam dafür „Keine Antwort über den seriellen Adapter“. Nötig ist
+  Home Assistant 2026.5 oder neuer; auf älteren Versionen nennt der Dialog den Grund.
+- **Portauswahl:** Einrichtung und Optionen zeigen ab Home Assistant 2026.5 dessen eigene
+  Portliste. ESPHome-Ports stehen dort mit Namen, freie Eingabe bleibt möglich.
+- Andere serielle Adressen (`socket://`, `rfc2217://`) laufen dort ebenfalls über die neue
+  Bibliothek `serialx`. Direkt angeschlossene USB-Adapter und TCP-Konverter sind unverändert.
+- Getestet wird das seit der Vorabversion 2.5.0b1. Die
+  Neuerungen bis 2.8.4 sind mit dabei. Die Nummer 2.7.0 gab es nur als Vorabversion.
+
 ## [2.8.4] - 2026-12-31
 
 **Besuchsmodus heizt sparsamer: einmal am Tag statt rund um die Uhr.**
@@ -80,8 +94,7 @@ Nennenswerte Änderungen dieser Integration. Format lose nach
 - Angepasste Dashboards bekommen wegen des umbenannten Schalters den üblichen Hinweis unter
   Reparaturen.
 
-2.7.0 ist für die serielle Anbindung über ESPHome-Geräte (#42) vorgesehen und noch eine
-Vorabversion. Sie ist hier **nicht** enthalten.
+Die serielle Anbindung über ESPHome-Geräte (#42, Vorabversion 2.7.0b1) ist hier **nicht** enthalten.
 
 ## [2.6.1] - 2026-12-30
 

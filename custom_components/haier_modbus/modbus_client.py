@@ -6,6 +6,7 @@ denselben Aufbau nutzen.
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 from collections.abc import Mapping
 from typing import Any
@@ -54,17 +55,64 @@ def describe(settings: Mapping[str, Any]) -> str:
     return f"{settings[CONF_HOST]}:{settings[CONF_PORT]}"
 
 
+def is_serial_url(port: str) -> bool:
+    """URL statt Gerätepfad, z. B. ``esphome-hass://…`` (ESPHome Serial Proxy, #42)."""
+    return "://" in port
+
+
+def _create_serial_url_client(serialx, url: str, baudrate: int, timeout: float, retries: int):
+    """RTU über einen serialx-Transport; pyserial kennt die ESPHome-Adressen nicht.
+
+    Der TCP-Client mit RTU-Framer dient nur als Hülle: Anders als der Serial-Client
+    verlangt er kein pyserial, das in Home Assistant zeitweise fehlt. Ersetzt wird
+    allein der Verbindungsaufbau (``ctx.call_create``, pymodbus 3.8 bis 3.17 geprüft).
+    """
+    from pymodbus import FramerType   # fehlt in pymodbus 3.6
+
+    client = AsyncModbusTcpClient(url, framer=FramerType.RTU, timeout=timeout, retries=retries)
+
+    async def connect():
+        try:
+            return await serialx.create_serial_connection(
+                asyncio.get_running_loop(),
+                client.ctx.handle_new_connection,
+                url=url,
+                baudrate=baudrate,
+                byte_size=SERIAL_BYTESIZE,
+                parity=SERIAL_PARITY,
+                stopbits=SERIAL_STOPBITS,
+            )
+        except OSError:
+            raise
+        except Exception as err:
+            # ESPHome noch nicht geladen, Port unbekannt …: pymodbus behandelt nur
+            # OSError als „nicht verbunden“ und versucht es dann weiter.
+            raise ConnectionError(f"{type(err).__name__}: {err}") from err
+
+    client.ctx.call_create = connect
+    return client
+
+
 def create_client(settings: Mapping[str, Any], timeout: float = 3, retries: int = 1):
     """pymodbus-Client passend zur Verbindungsart bauen.
 
     Seriell: RTU-Framer ist der pymodbus-Standard des Serial-Clients (3.6 bis
     3.16 geprüft); benötigt ``pyserial``, das Home Assistant selbst mitbringt
-    (hassfest verbietet es deshalb im Manifest).
+    (hassfest verbietet es deshalb im Manifest). URLs laufen über ``serialx``, das
+    Home Assistant ab 2026.5 mitbringt; ohne serialx bleibt es beim bisherigen Weg.
     """
     if is_serial(settings):
+        port, baudrate = settings[CONF_SERIAL_PORT], int(settings[CONF_BAUDRATE])
+        if is_serial_url(port):
+            try:
+                import serialx
+            except ImportError:
+                pass
+            else:
+                return _create_serial_url_client(serialx, port, baudrate, timeout, retries)
         return AsyncModbusSerialClient(
-            settings[CONF_SERIAL_PORT],
-            baudrate=int(settings[CONF_BAUDRATE]),
+            port,
+            baudrate=baudrate,
             bytesize=SERIAL_BYTESIZE,
             parity=SERIAL_PARITY,
             stopbits=SERIAL_STOPBITS,

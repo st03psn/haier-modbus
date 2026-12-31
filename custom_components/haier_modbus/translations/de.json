@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Haier BWWP – Verbindungsart",
-        "description": "Wie ist die Wärmepumpe angeschlossen? Die native Schnittstelle ist Modbus RTU (9600 8N1). Entweder über einen Modbus-RTU→TCP-Konverter im Netzwerk oder direkt per USB/RS-485-Adapter am Home-Assistant-Rechner.",
+        "description": "Wie ist die Wärmepumpe angeschlossen? Die native Schnittstelle ist Modbus RTU (9600 8N1). Entweder über einen Modbus-RTU→TCP-Konverter im Netzwerk oder seriell per USB/RS-485-Adapter: am Home-Assistant-Rechner oder an einem ESPHome-Gerät wie dem Home Assistant Connect AUX-2.",
         "data": {
           "connection_type": "Verbindungsart"
         }
@@ -25,7 +25,7 @@
       },
       "serial": {
         "title": "Haier BWWP – Verbindung (seriell)",
-        "description": "Direkter Anschluss per USB/RS-485-Adapter (Modbus RTU, 8 Datenbits, keine Parität, 1 Stoppbit). Nicht gleichzeitig eine YAML-`modbus:`-Konfiguration auf demselben Adapter betreiben – es darf nur einen Bus-Master geben.",
+        "description": "Anschluss per USB/RS-485-Adapter am Home-Assistant-Rechner oder an einem ESPHome-Gerät wie dem Connect AUX-2 (Modbus RTU, 8 Datenbits, keine Parität, 1 Stoppbit). Nicht gleichzeitig eine YAML-`modbus:`-Konfiguration auf demselben Adapter betreiben – es darf nur einen Bus-Master geben.",
         "data": {
           "serial_port": "Serieller Port",
           "baudrate": "Baudrate",
@@ -33,7 +33,7 @@
           "model": "Modell"
         },
         "data_description": {
-          "serial_port": "Möglichst den stabilen Pfad unter /dev/serial/by-id/… wählen; /dev/ttyUSB0 kann sich nach einem Neustart ändern.",
+          "serial_port": "Bei USB möglichst den stabilen Pfad unter /dev/serial/by-id/… wählen; /dev/ttyUSB0 kann sich nach einem Neustart ändern. ESPHome-Geräte stehen ab Home Assistant 2026.5 in der Liste.",
           "baudrate": "Laut Hersteller 9600.",
           "slave": "Modbus-Adresse der Wärmepumpe am RTU-Bus (Standard 1).",
           "model": "Für die Geräteanzeige und die Bauform im Dashboard. „…M7C-F9“ = Variante mit Solar-/Kessel-Register; „…M8-9“ = Wandgerät, Modbus laut Haier möglich, aber ungetestet."
@@ -163,7 +163,8 @@
       "temp_order_normal": "Die Erhöht-Zieltemperatur muss höher sein als die Normal-Zieltemperatur – sonst gibt es keine Zwischenstufe und die Regelstufen fallen zusammen.",
       "temp_order_high": "Die Boost-Zieltemperatur darf nicht unter der Erhöht-Zieltemperatur liegen.",
       "pv_high_too_low": "Die Boost-Schwelle muss mindestens die Heizstab-Nennleistung + 50 W betragen – sonst schaltet der Heizstab in den Netzbezug hinein ab.",
-      "cannot_connect_serial": "Keine Antwort über den seriellen Adapter. Port, Baudrate, Slave-ID und Verdrahtung (A/B) prüfen; der Port darf nicht von einer anderen Integration belegt sein."
+      "cannot_connect_serial": "Keine Antwort über den seriellen Adapter. Bei einem ESPHome-Gerät prüfen, ob es online ist. Port, Baudrate, Slave-ID und Verdrahtung (A/B) prüfen; der Port darf nicht von einer anderen Integration belegt sein.",
+      "serial_proxy_unsupported": "ESPHome-Geräte wie der Connect AUX-2 brauchen Home Assistant 2026.5 oder neuer."
     },
     "abort": {
       "already_configured": "Diese Wärmepumpe ist bereits eingerichtet."
@@ -190,7 +191,7 @@
           "connection_type": "Verbindungsart"
         },
         "data_description": {
-          "connection_type": "TCP: über einen Modbus-RTU→TCP-Konverter (Host/Port). Seriell: direkt per USB/RS-485-Adapter (serieller Port/Baudrate)."
+          "connection_type": "TCP: über einen Modbus-RTU→TCP-Konverter (Host/Port). Seriell: per USB/RS-485-Adapter, auch an einem ESPHome-Gerät wie dem Connect AUX-2 (serieller Port/Baudrate)."
         }
       },
       "connection_tcp": {
@@ -211,7 +212,7 @@
       },
       "connection_serial": {
         "title": "Verbindung & Gerät – seriell",
-        "description": "Anbindung direkt per USB/RS-485-Adapter (Modbus RTU, 8N1).",
+        "description": "Anbindung per USB/RS-485-Adapter am Home-Assistant-Rechner oder an einem ESPHome-Gerät (Modbus RTU, 8N1).",
         "data": {
           "serial_port": "Serieller Port",
           "baudrate": "Baudrate",
@@ -221,7 +222,7 @@
           "ambient_offset": "Offset Umgebungstemperatur (°C)"
         },
         "data_description": {
-          "serial_port": "Möglichst den stabilen Pfad unter /dev/serial/by-id/… wählen.",
+          "serial_port": "Bei USB möglichst den stabilen Pfad unter /dev/serial/by-id/… wählen. ESPHome-Geräte stehen ab Home Assistant 2026.5 in der Liste.",
           "model": "Für die Geräteanzeige und die Bauform im Dashboard. „…M7C-F9“ = Variante mit Solar-/Kessel-Register; „…M8-9“ = Wandgerät, Modbus laut Haier möglich, aber ungetestet.",
           "scan_interval": "Standard 5 s. Kürzere Intervalle füllen die Recorder-Datenbank schneller."
         }
@@ -407,6 +408,7 @@
       "pv_high_too_low": "Die Boost-Schwelle muss mindestens die Heizstab-Nennleistung + 50 W betragen – sonst schaltet der Heizstab in den Netzbezug hinein ab.",
       "host_required": "Für die Verbindungsart TCP ist ein Host nötig.",
       "serial_port_required": "Für die serielle Verbindung ist ein serieller Port nötig.",
+      "serial_proxy_unsupported": "ESPHome-Geräte wie der Connect AUX-2 brauchen Home Assistant 2026.5 oder neuer.",
       "dashboard_disabled": "Für diese Aktion muss „Dashboard automatisch anlegen“ eingeschaltet sein.",
       "dashboard_action_failed": "Die Dashboard-Aktion ist fehlgeschlagen – Details im Log.",
       "dashboard_image_invalid": "Ungültige Bildadresse – erlaubt sind `/local/…` oder `http(s)://…` ohne Leer- und Anführungszeichen."
