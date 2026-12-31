@@ -17,7 +17,18 @@ Nennenswerte Änderungen dieser Integration. Format lose nach
 - Andere serielle Adressen (`socket://`, `rfc2217://`) laufen dort ebenfalls über die neue
   Bibliothek `serialx`. Direkt angeschlossene USB-Adapter und TCP-Konverter sind unverändert.
 - Getestet wird das seit der Vorabversion 2.5.0b1. Die
-  Neuerungen bis 2.8.2 sind mit dabei. Die Nummer 2.7.0 gab es nur als Vorabversion.
+  Neuerungen bis 2.8.3 sind mit dabei. Die Nummer 2.7.0 gab es nur als Vorabversion.
+
+## [2.8.3] - 2026-12-31
+
+- **Besuchsmodus:** Der Sollwert bleibt durchgehend auf der Besuchstemperatur (z. B. 60 °C) und
+  springt zum Nachheizen nicht mehr auf 65 °C. Seit 2.6.1 sollte das nur noch selten passieren,
+  tatsächlich passierte es fast bei jedem Nachheizen, weil es oben im Speicher immer etwas wärmer ist
+  als in der Mitte.
+- **Nachheizen** beginnt jetzt immer erst 5 °C unter der Besuchstemperatur, auch zu Beginn des Besuchs
+  und nach einer geänderten Besuchstemperatur (bisher dort schon ab 2 °C).
+- Den Start bestimmt das Gerät selbst. Ist es oben noch deutlich wärmer, z. B. nach dem Duschen, kann
+  er sich verzögern. Der Status zeigt so lange „Startet gleich“.
 
 ## [2.8.2] - 2026-12-30
 

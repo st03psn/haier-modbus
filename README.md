@@ -356,7 +356,7 @@ selbst aus. Danach gilt mit PV-Regelung wieder Normal/ECO, sonst der Sollwert un
 
 | | |
 |---|---|
-| **Nachheizen** | ab 5 °C unter der Besuchstemperatur, nur mit der Wärmepumpe. Der Sollwert ist die Besuchstemperatur. Nur wenn es unten schon kalt, oben aber noch zu warm für den Start ist, steht er für diesen Lauf auf 65 °C; geheizt wird auch dann nur bis zur Besuchstemperatur. |
+| **Nachheizen** | ab 5 °C unter der Besuchstemperatur, nur mit der Wärmepumpe. Der Sollwert ist durchgehend die Besuchstemperatur, den Start bestimmt das Gerät. Ist es oben noch wärmer, kann er sich verzögern, bis auch „Tank oben“ 5 °C darunter liegt. |
 | **Heizstab** | automatisch nur mit PV-Überschuss, siehe [unten](#heizstab-bei-pv-überschuss). Sonst entscheidest du: Der Schalter *Boost* (`switch.haier_hwhp_boost`) schaltet ihn jederzeit ein und bleibt an, bis du ihn ausschaltest. |
 | **Nachricht** | wenn die Temperatur auf die *kritische Temperatur* der Notheizung fällt (am dort gewählten Fühler) und wenn sie wieder 5 °C darüber liegt. So kannst du bei Bedarf Boost einschalten. Ziel unter *Konfigurieren → Besuchsmodus*, z. B. die Companion-App. Ohne Auswahl erscheint sie in Home Assistant. |
 | **Andere Funktionen** | PV-Regelung und Notheizung pausieren. Ein fälliger Legionellen-Lauf geht vor. Sollwert und Modus gehören so lange dem Besuchsmodus; von Hand geänderte Werte setzt er zurück. |
@@ -695,9 +695,9 @@ grid power if necessary and in every PV mode.
   *Visit mode*, or enter *start* and *end* first. It turns itself off at the end; the previous
   setpoint and mode (with PV control: Normal/ECO) then apply again. Heating begins at *start*; allow
   about three hours from 50 to 60 °C.
-- **Reheating** starts 5 °C below the visit temperature, by the heat pump. The setpoint is the
-  visit temperature. It only goes to 65 °C if the bottom of the tank is cold but the top is still too
-  warm for the unit to start; heating still ends at the visit temperature.
+- **Reheating** starts 5 °C below the visit temperature, by the heat pump. The setpoint is
+  always the visit temperature; the unit decides when to start. If the top of the tank is still
+  warmer, the start may be delayed until it has also dropped 5 °C below.
 - **Electric heater:** automatically only on PV surplus. With *Heater on PV surplus*
   (`switch.haier_hwhp_visit_heater`, since v2.8.0, default off) it helps with reheating during a visit
   and during emergency heating while the surplus is above the boost threshold (`pv_high`). This needs
