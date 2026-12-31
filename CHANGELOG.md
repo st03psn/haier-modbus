@@ -5,6 +5,17 @@ Nennenswerte Änderungen dieser Integration. Format lose nach
 1. Stelle**, **Feature = 2. Stelle**, **Bugfix/Verfeinerung = 3. Stelle**. Vollständige Notizen auch in den
 [GitHub-Releases](https://github.com/st03psn/haier-modbus/releases).
 
+## [2.8.3] - 2026-12-31
+
+- **Besuchsmodus:** Der Sollwert bleibt durchgehend auf der Besuchstemperatur (z. B. 60 °C) und
+  springt zum Nachheizen nicht mehr auf 65 °C. Seit 2.6.1 sollte das nur noch selten passieren,
+  tatsächlich passierte es fast bei jedem Nachheizen, weil es oben im Speicher immer etwas wärmer ist
+  als in der Mitte.
+- **Nachheizen** beginnt jetzt immer erst 5 °C unter der Besuchstemperatur, auch zu Beginn des Besuchs
+  und nach einer geänderten Besuchstemperatur (bisher dort schon ab 2 °C).
+- Den Start bestimmt das Gerät selbst. Ist es oben noch deutlich wärmer, z. B. nach dem Duschen, kann
+  er sich verzögern. Der Status zeigt so lange „Startet gleich“.
+
 ## [2.8.2] - 2026-12-30
 
 **Tagesziel: einmal nachheizen, wenn der Speicher wieder abkühlt.**
