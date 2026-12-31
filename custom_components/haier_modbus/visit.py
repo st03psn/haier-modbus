@@ -1,14 +1,22 @@
-"""Besuchsmodus (v2.6.0): für einen Zeitraum durchgehend mehr Warmwasser.
+"""Besuchsmodus (v2.6.0): für einen Zeitraum mehr Warmwasser.
 
-Im Besuchszeitraum hält die Integration den Speicher rund um die Uhr auf der
-Besuchstemperatur, auch mit Netzstrom. Unabhängig vom PV-Modus.
+Im Besuchszeitraum lädt die Integration den Speicher einmal am Tag auf die Besuchstemperatur,
+notfalls mit Netzstrom. Unabhängig vom PV-Modus.
 
-**Heizen (nur Verdichter):**
-- Der Sollwert ist durchgehend die Besuchstemperatur, den Start überlassen wir dem Gerät. Ab
-  ``_REHEAT_K`` darunter erwarten wir ihn (Status „Startet gleich“). Zählt in AUTO wie in ECO der
-  obere Fühler, kommt er später – das ist noch nicht gemessen (s. docs/geraete-grenzen.md). Bis
-  v2.8.2 stand der Sollwert dann auf 65 °C; falls Starts ausbleiben, wäre das die Notlösung.
-- Modus durchgehend AUTO. Damit löst die Notheizung nicht aus (sie wartet auf ECO).
+**Heizen (nur Verdichter), seit v2.8.4 sparsamer:**
+- **Ladung:** Sollwert Besuchstemperatur, Modus AUTO, bis Reg 7 sie erreicht. Zu Beginn des
+  Besuchs sofort, danach einmal am Tag wie das Tagesziel in ``pv.py``: ab der Morgen-Uhrzeit mit
+  PV-Überschuss, sonst rechtzeitig zur Frist. Jeweils erst ab ``DEVICE_START_K`` unter dem Ziel.
+  Nach dem Startfenster (Frist + 3 h) nicht mehr, sonst liefe sie nachts, nur weil der Speicher
+  abends auf 55 °C abkühlt.
+- **Nachheizen:** Fällt das Wasser auf ``_RESERVE_C``, lädt sie sofort, auch nachts.
+- **Dazwischen** gilt der Stand von vor dem Besuch (mit PV-Regelung Normal/ECO).
+- Bis v2.8.3 wurde die Besuchstemperatur rund um die Uhr gehalten. Am 31.12.2026 kostete das
+  morgens einen Lauf von 55 auf 60 °C mit rund 25 % mehr Strom je Grad als darunter. Nach vier
+  Duschen (knapp 100 l aus dem Speicher) waren es oben noch 58 °C.
+- Den Start bestimmt das Gerät. Zählt in AUTO wie in ECO der obere Fühler, kommt er später –
+  noch nicht gemessen (s. docs/geraete-grenzen.md). Bis v2.8.2 stand der Sollwert dann auf 65 °C;
+  falls Starts ausbleiben, wäre das die Notlösung.
 
 **Heizstab:** schaltet dieser Controller nie. Automatisch hilft er nur mit PV-Überschuss
 (``pv.py``, ``_heater_assist``), sonst entscheidet der Nutzer mit dem Boost-Schalter. Damit er das
@@ -51,6 +59,7 @@ from .const import (
     DEFAULT_PV_TEMP_BASE,
     DEFAULT_VISIT_DAYS,
     DEFAULT_VISIT_TEMP,
+    DEVICE_START_K,
     DOMAIN,
     EMERGENCY_SENSOR_TOP,
     MODE_AUTO,
@@ -73,7 +82,7 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 _STORAGE_VERSION = 1
-_REHEAT_K = 5        # so weit darf das Wasser unter die Besuchstemperatur fallen
+_RESERVE_C = 45      # darunter wird außer der Reihe nachgeheizt
 _LOW_SPAN_K = 5      # Entwarnung bei Notfall-Schwelle + 5 K
 
 _NOTIFY_TEXT = {
@@ -207,7 +216,8 @@ class VisitController:
         self.active = False                       # besitzen wir Sollwert und Modus?
         self._saved_setpoint: int | None = None
         self._saved_mode: int | None = None
-        self._heating = False                     # Nachheizen angefordert (Hysterese)
+        self._heating = False                     # Ladung läuft bzw. ist angefordert
+        self._charged: list | None = None         # letzte Ladung: [Tag, Besuchstemperatur]
         self._low = False                         # knappes Warmwasser schon gemeldet?
         self._old_heater = False                  # Boost-Bit der Heizstab-Hilfe von 2.6.x
         self.reheating = False                    # heizt im Besuch gerade nach? (für pv.py)
@@ -229,6 +239,7 @@ class VisitController:
             self._saved_setpoint = data.get("saved_setpoint")
             self._saved_mode = data.get("saved_mode")
             self._heating = bool(data.get("heating", False))
+            self._charged = data.get("charged")
             self._low = bool(data.get("low", False))
             self._old_heater = bool(data.get("heater_owned", False))
 
@@ -240,6 +251,7 @@ class VisitController:
             "saved_setpoint": self._saved_setpoint,
             "saved_mode": self._saved_mode,
             "heating": self._heating,
+            "charged": self._charged,
             "low": self._low,
             "heater_owned": self._old_heater,
         })
@@ -296,29 +308,50 @@ class VisitController:
                 self._saved_setpoint = int(setpoint)
                 self._saved_mode = MODE_ECO if coordinator.emergency.active else int(mode)
             self.active = True
-            self._heating = self._low = False
+            # Erste Ladung sofort; ein laufender Zyklus wird bis zum Ziel übernommen.
+            running = bool((data.get(REG_STATUS) or 0) & STATUS_HEATPUMP)
+            self._heating = running or water <= self._target(o) - DEVICE_START_K
+            self._charged, self._low = None, False
             await self._save_store()
             _LOGGER.info("Besuchsmodus aktiv bis %s", end)
 
         if in_period:
-            await self._hold(coordinator, o, data, start, end)
+            await self._charge(coordinator, o, data, now, start, end)
         else:
             await self._finish(coordinator, o, data, now, start, end)
 
-    async def _hold(self, coordinator, o: dict, data: dict[int, int], start, end) -> None:
-        """Im Besuch: Temperatur halten, knappes Warmwasser melden."""
+    def _target(self, o: dict) -> int:
+        return min(max(temp(o), self._return_to(o)[0]), WP_MAX_TEMP)
+
+    def _due(self, coordinator, o: dict, now, water: float, target: int) -> bool:
+        """Tägliche Ladung fällig? Eine höher gestellte Besuchstemperatur zählt als neue Ladung."""
+        if water > target - DEVICE_START_K:
+            return False
+        if self._charged and self._charged[0] == now.date().isoformat() \
+                and self._charged[1] >= target:
+            return False
+        _, latest, window_end = coordinator.pv.goal_times(o, now, target - water)
+        return now < window_end and (now >= latest or coordinator.pv.goal_ready)
+
+    async def _charge(self, coordinator, o: dict, data: dict[int, int], now, start, end) -> None:
+        """Im Besuch: täglich laden, bei Bedarf nachheizen, knappes Warmwasser melden."""
         water = data[REG_WATER_TEMP]
-        target = min(max(temp(o), self._return_to(o)[0]), WP_MAX_TEMP)
+        target = self._target(o)
         running = bool((data.get(REG_STATUS) or 0) & STATUS_HEATPUMP)
-        heating = self._heating
+        heating, charged = self._heating, self._charged
         if water >= target:
             heating = False
-        elif water <= target - _REHEAT_K:
+            # Vor der Morgen-Uhrzeit zählt es nicht: Nach dem Duschen soll mittags geladen werden.
+            if now >= coordinator.pv.goal_times(o, now, 0)[0]:
+                charged = [now.date().isoformat(), target]
+        elif water <= min(_RESERVE_C, target - DEVICE_START_K) \
+                or self._due(coordinator, o, now, water, target):
             heating = True
-        if heating != self._heating:
-            self._heating = heating
+        if (heating, charged) != (self._heating, self._charged):
+            self._heating, self._charged = heating, charged
             await self._save_store()
-        await self._write(coordinator, data, target, MODE_AUTO)
+        await self._write(coordinator, data,
+                          *((target, MODE_AUTO) if heating else self._return_to(o)))
 
         sensed = water
         if (o.get(CONF_EMERGENCY_SENSOR, DEFAULT_EMERGENCY_SENSOR) == EMERGENCY_SENSOR_TOP

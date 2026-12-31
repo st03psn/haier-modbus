@@ -5,6 +5,21 @@ Nennenswerte Änderungen dieser Integration. Format lose nach
 1. Stelle**, **Feature = 2. Stelle**, **Bugfix/Verfeinerung = 3. Stelle**. Vollständige Notizen auch in den
 [GitHub-Releases](https://github.com/st03psn/haier-modbus/releases).
 
+## [2.8.4] - 2026-12-31
+
+**Besuchsmodus heizt sparsamer: einmal am Tag statt rund um die Uhr.**
+
+- Der Speicher wird zu Beginn des Besuchs und danach einmal am Tag auf die Besuchstemperatur geheizt:
+  ab der Morgen-Uhrzeit mit PV-Überschuss, sonst rechtzeitig zur Frist des Tagesziels (Vorgabe
+  15 Uhr). Liegt das Wasser dann weniger als 5 °C darunter, fällt die Ladung aus.
+- Dazwischen wird erst nachgeheizt, wenn das Wasser auf 45 °C fällt, dann auch nachts. Sonst gelten
+  Sollwert und Modus wie ohne Besuch.
+- Bisher hielt der Besuchsmodus die Temperatur durchgehend. Das kostete zusätzliche Läufe, gerade
+  zwischen 55 und 60 °C, wo die Wärmepumpe je Grad am meisten Strom braucht. In der Simulation mit dem
+  Duschverhalten eines echten Besuchstags halbieren sich die Starts.
+- Den Start bestimmt weiter das Gerät. Ist es oben noch deutlich wärmer als in der Mitte, z. B. nach
+  dem Duschen, kann er sich verzögern.
+
 ## [2.8.3] - 2026-12-31
 
 - **Besuchsmodus:** Der Sollwert bleibt durchgehend auf der Besuchstemperatur (z. B. 60 °C) und

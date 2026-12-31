@@ -107,7 +107,7 @@ und den Abbruch-Schutz in `pv.py`:
   wärmerem oberen Fühler gab es nie, weil die Integration vorher auf 65 °C stellte (auch am
   31.12.2026: Mittel 55, oben 56 °C, Soll sofort 60 → 65). In ECO zählt der obere: Am 21.12. blieb
   das Gerät bei Soll 50, Mittel 45, oben 46 °C zwei Stunden aus und startete gut 3 min, nachdem oben
-  45 °C erreicht waren. Der Besuchsmodus lässt den Sollwert seit v2.8.3 stehen und liefert damit die
+  45 °C erreicht waren. Der Besuchsmodus stellt seit v2.8.3 nicht mehr auf 65 °C und liefert damit die
   Messung. Das Tagesziel nimmt bei wärmerem oberen Fühler weiter den Erhöht-Sollwert
   (bei oben ≤ Soll − 5 K seit v2.8.1 direkt die Normal-Zieltemperatur).
 - **AUTO mit Sollwert 65 °C** startet den Verdichter nach rund 3–3,5 min, auch bei warmem oberen
