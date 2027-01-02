@@ -5,6 +5,15 @@ Nennenswerte Änderungen dieser Integration. Format lose nach
 1. Stelle**, **Feature = 2. Stelle**, **Bugfix/Verfeinerung = 3. Stelle**. Vollständige Notizen auch in den
 [GitHub-Releases](https://github.com/st03psn/haier-modbus/releases).
 
+## [2.8.5] - 2027-01-02
+
+- **Dashboard:** Steht der Sollwert beim Tagesziel nur zum Starten höher, sagt die Statuszeile das
+  jetzt dazu: „Tagesziel: heizt bis 50 °C (Starthilfe 65 °C)“. Bisher sah es so aus, als würde bis
+  65 °C geheizt. An der Regelung ändert sich nichts.
+- Unveränderte Dashboards übernehmen das automatisch. Wer seines angepasst hat, bekommt es mit
+  *Optionen → Dashboard → Haier-Dashboard durch neues Layout ersetzen*. Eigene Änderungen gehen
+  dabei verloren.
+
 ## [2.8.4] - 2026-12-31
 
 **Besuchsmodus heizt sparsamer: einmal am Tag statt rund um die Uhr.**

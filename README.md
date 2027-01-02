@@ -233,7 +233,7 @@ gebaut, dass die Wärmepumpe nicht **taktet** (kurze Nachmittags-Kaltstarts) und
   - Ist der Speicher oben noch warm, steht der Sollwert während des Laufs auf **Erhöht** (z. B.
     65 °C), weil das Gerät sonst nicht startet. Liegt er oben schon 5 °C unter der
     Normal-Zieltemperatur, startet der Lauf direkt mit dieser (ab v2.8.1). Ohne Überschuss endet der Lauf trotzdem bei der
-    Normal-Zieltemperatur; das Dashboard zeigt „Tagesziel: heizt bis 50 °C“.
+    Normal-Zieltemperatur; das Dashboard zeigt „Tagesziel: heizt bis 50 °C (Starthilfe 65 °C)“.
   - **Nachheizen (ab v2.8.2):** Fällt die Wassertemperatur danach 6 °C unter die
     Normal-Zieltemperatur (z. B. auf 44 °C), heizt die WP noch einmal bis dorthin: vor der Frist
     möglichst mit Sonne, danach sofort, notfalls mit Netzstrom. Höchstens einmal am Tag, letzter
@@ -598,7 +598,7 @@ precedence over the electric heater**:
   - While the top of the tank is still warm, the setpoint is at **elevated** (e.g. 65 °C) during
     the run, because otherwise the unit does not start. If the top is already 5 °C below the
     normal target, the run starts directly with the normal target (since v2.8.1). Without surplus the run still ends at the
-    normal target; the dashboard shows “Daily goal: heating to 50 °C”.
+    normal target; the dashboard shows “Daily goal: heating to 50 °C (start setpoint 65 °C)”.
   - **Reheating (since v2.8.2):** if the water then drops 6 °C below the normal target (e.g. to
     44 °C), the pump heats back up to it once more: on surplus if possible before the deadline,
     immediately after it, if necessary with grid power. At most once a day, last start before
