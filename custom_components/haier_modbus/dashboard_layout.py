@@ -27,7 +27,7 @@ _TEXT: dict[str, dict[str, str]] = {
         "view": "Brauchwasser", "tank": "Speicher", "operation": "Betrieb",
         "hot_water": "Warmwasser", "active": "Betrieb", "boost": "Boost",
         "mute": "Leise", "sterilize": "Sterilisation", "pv_control": "PV-Regelung",
-        "pv": "PV", "until": "bis", "surplus": "Überschuss", "control_log": "Regelverlauf", "efficiency": "Effizienz",
+        "pv": "PV", "until": "bis", "start_aid": "Starthilfe", "surplus": "Überschuss", "control_log": "Regelverlauf", "efficiency": "Effizienz",
         "cop_card": "Jahresarbeitszahl & COP", "history": "Verlauf (7 Tage)",
         "energy_day": "Energie pro Tag (30 Tage)", "energy_month": "Energie pro Monat",
         "water": "Wasser", "tank_top": "Tank oben", "tank_bottom": "Tank unten",
@@ -60,7 +60,7 @@ _TEXT: dict[str, dict[str, str]] = {
         "view": "Hot water", "tank": "Tank", "operation": "Operation",
         "hot_water": "Hot water", "active": "Operation", "boost": "Boost",
         "mute": "Quiet", "sterilize": "Sterilisation", "pv_control": "PV control",
-        "pv": "PV", "until": "to", "surplus": "surplus", "control_log": "Control log", "efficiency": "Efficiency",
+        "pv": "PV", "until": "to", "start_aid": "start setpoint", "surplus": "surplus", "control_log": "Control log", "efficiency": "Efficiency",
         "cop_card": "Seasonal & monthly COP", "history": "History (7 days)",
         "energy_day": "Energy per day (30 days)", "energy_month": "Energy per month",
         "water": "Water", "tank_top": "Tank top", "tank_bottom": "Tank bottom",
@@ -352,9 +352,13 @@ _JS_INFO = (
     "const sw = p ? parseFloat(p.attributes.surplus_w) : NaN; "
     # Tagesziel: Ziel nennen (der Sollwert steht zum Starten höher), 0 W weglassen – der Lauf
     # heizt dann mit Netzstrom, „0 W“ las sich wie die Leistung der Wärmepumpe.
+    # Ohne Überschuss gestartet, ist ein höherer Sollwert nur die Starthilfe; bei Grund „pv“ nicht,
+    # da kann die Leiter wirklich bis Erhöht heizen.
     "const goal = String(pv).startsWith('goal_'); const gt = p ? p.attributes.goal_temp_c : null; "
+    "const aid = pv === 'goal_heat' && gt && ['deadline', 'reserve'].includes(p.attributes.goal_reason) "
+    "&& p.attributes.setpoint_c > gt ? ' (§start_aid§ ' + p.attributes.setpoint_c + '\u00a0°C)' : ''; "
     "reg = (goal ? '' : '§pv§: ') + fmt('@E:sensor.pv_status@') "
-    "+ (goal && gt ? (pv === 'goal_heat' ? ' §until§ ' : ' · ') + gt + ' °C' : '') "
+    "+ (goal && gt ? (pv === 'goal_heat' ? ' §until§ ' : ' · ') + gt + ' °C' + aid : '') "
     "+ (isNaN(sw) || (goal && sw <= 0) ? '' : ' · §surplus§ ' + Math.round(sw) + ' W'); "
     "regIcon = 'mdi:solar-power-variant'; regCol = 'var(--amber-color)'; regId = '@E:sensor.pv_status@'; } "
     "else { reg = '§unit§ (' + s('@E:select.mode@') + ')'; } "
